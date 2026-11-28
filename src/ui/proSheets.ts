@@ -9,12 +9,13 @@
  * asks the server to act; it decides nothing.
  */
 import { escapeHtml } from '../core/escape';
-import { acceptProGift, giftEndSeen, giftWelcomed, markGiftSeen, notifyPro, type ProOffer, type ProState } from '../net/api';
+import { acceptProGift, giftEndSeen, giftWelcomed, markGiftSeen, notifyPro, proRatingAsked, sendProRating, type ProOffer, type ProState } from '../net/api';
 import { track } from '../net/analytics';
 import { getPressed, offerSeen, proLink, type ProPlace } from './proWhere';
 import { madeList } from './proUse';
 import { containDialog } from './dialogFocus';
-import { localPath, t, tv } from './i18n';
+import { getLang, localPath, t, tv } from './i18n';
+import { STAR_SVG } from './star';
 import { CROWN_SVG, money, whenDate } from './pro';
 import type { BothWays } from './proGate';
 import { otherPlansHtml, plansListed, wirePlanList } from './proPlanList';
@@ -273,6 +274,71 @@ export function openGiftEndSheet(state: ProState): Promise<void> {
   void giftEndSeen();
   wireGet(sheet, 'giftend', offer);
   sheet.body.querySelector('[data-act="later"]')!.addEventListener('click', sheet.close);
+  return sheet.closed;
+}
+
+/**
+ * Pro has ended: what does this account rate it? Stars, its own words if it
+ * likes, and a box (never ticked for it) to let those words be shown on the
+ * site with its username. Asked once per ended pass (the server remembers the
+ * moment the sheet opens); "Not now" is as easy as sending. Nothing is sold
+ * here.
+ */
+export function openRatingSheet(state: ProState): Promise<void> {
+  if (!state.rate || busyScreen()) return Promise.resolve();
+  const star = (n: number): string =>
+    `<label class="pro-rate-star"><input type="radio" name="pro-rate" value="${n}" aria-label="${escapeHtml(tv('ra.star', { n }))}" />${STAR_SVG}</label>`;
+  const sheet = openSheet(
+    mark() +
+    `<h2>${escapeHtml(t('ra.title'))}</h2>` +
+    `<p>${escapeHtml(t('ra.lead'))}</p>` +
+    `<fieldset class="pro-rate"><legend>${escapeHtml(t('ra.stars'))}</legend><div class="pro-rate-row">${[1, 2, 3, 4, 5].map(star).join('')}</div></fieldset>` +
+    `<label class="pro-rate-why"><span>${escapeHtml(t('ra.why'))}</span>` +
+    `<textarea rows="3" maxlength="280" dir="auto" placeholder="${escapeHtml(t('ra.whyPh'))}"></textarea></label>` +
+    `<label class="pro-option pro-mail-ok"><input type="checkbox" data-act="show" /> <span>${escapeHtml(t('ra.show'))}</span></label>` +
+    `<div class="pro-actions">` +
+    `<button type="button" class="pro-primary" data-act="send">${escapeHtml(t('ra.send'))}</button>` +
+    `<button type="button" class="pro-text-btn" data-act="later">${escapeHtml(t('pro.act.notNow'))}</button>` +
+    `</div><p class="pro-note" role="status" aria-live="polite"></p>`,
+  );
+  sheet.root.dataset.proRate = '1';
+  void proRatingAsked();
+  const note = sheet.body.querySelector('.pro-note') as HTMLElement;
+  const labels = [...sheet.body.querySelectorAll<HTMLLabelElement>('.pro-rate-star')];
+  const text = sheet.body.querySelector('textarea') as HTMLTextAreaElement;
+  const show = sheet.body.querySelector('[data-act="show"]') as HTMLInputElement;
+  let stars = 0;
+  labels.forEach((l, i) => l.querySelector('input')!.addEventListener('change', () => {
+    stars = i + 1;
+    labels.forEach((x, j) => x.classList.toggle('on', j < stars));
+    note.textContent = '';
+  }));
+  sheet.body.querySelector('[data-act="later"]')!.addEventListener('click', sheet.close);
+  const send = sheet.body.querySelector('[data-act="send"]') as HTMLButtonElement;
+  send.addEventListener('click', async () => {
+    if (!stars) {
+      note.textContent = t('ra.pick');
+      labels[0].querySelector('input')!.focus();
+      return;
+    }
+    send.disabled = true;
+    note.textContent = t('ra.sending');
+    const ok = await sendProRating({ stars, comment: text.value, show: show.checked, lang: getLang() === 'ar' ? 'ar' : 'en' });
+    if (!ok) {
+      send.disabled = false;
+      note.textContent = t('ra.failed');
+      return;
+    }
+    track('pro_rated');
+    sheet.body.innerHTML =
+      mark() +
+      `<h2>${escapeHtml(t('ra.thanksTitle'))}</h2>` +
+      `<p role="status">${escapeHtml(t('ra.thanks'))}</p>` +
+      `<div class="pro-actions"><button type="button" class="pro-primary" data-act="done">${escapeHtml(t('common.close'))}</button></div>`;
+    const done = sheet.body.querySelector('[data-act="done"]') as HTMLButtonElement;
+    done.addEventListener('click', sheet.close);
+    done.focus();
+  });
   return sheet.closed;
 }
 

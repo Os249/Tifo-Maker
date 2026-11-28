@@ -519,6 +519,7 @@ async function loadAll(){
   render(ov.data || {}, (tr.ok && tr.data) ? tr.data : null, (fn.ok && fn.data) ? fn.data : { steps:[], days: currentDays }, (sh.ok && sh.data) ? sh.data : null, (fb.ok && fb.data) ? fb.data : null, (ai.ok && ai.data) ? ai.data : null, (em.ok && em.data) ? em.data : null, (sc.ok && sc.data) ? sc.data : null);
   setStatus('Updated ' + new Date().toLocaleTimeString());
   loadProFunnel();
+  loadRatings();
 }
 
 /* ---------- honest windows ---------- */
@@ -762,6 +763,7 @@ var FUNNEL_STEP = {
   event_vote:     ['Voted in a tifo event','for an entry'],
   pro_limit:      ['Met a Pro limit card','an allowance used up'],
   pro_notify:     ['Pressed Tell me when Pro opens','from before Pro was on sale'],
+  pro_rated:      ['Rated Pro','once their Pro had ended'],
   pro_ask_seen:   ['Asked in the editor','the founding-fans card, once'],
   pro_price:      ['Answered the price question','on /pro or the card in the editor, before Pro was on sale'],
   pro_checkout:   ['Pressed Get Pro','sent to Moyasar to pay'],
@@ -2246,6 +2248,7 @@ async function proReload(){
   renderTabs();
   paintSection();
   loadProFunnel();
+  loadRatings();
 }
 
 
@@ -2263,6 +2266,53 @@ function loadProFunnel(){
   });
 }
 function onOff(v){ return v ? '<b>on</b>' : 'off'; }
+/* ---- the ratings (28 Nov 2026): what accounts rate Pro once it has ended ----
+   The average counts every answer. A fan's words reach the site only when the
+   fan ticked the box AND one is let through here. */
+var RATINGS = null, RATE_MSG = '';
+function loadRatings(){
+  api('/api/admin/pro/ratings').then(function(r){
+    RATINGS = r.ok && r.data ? r.data : { error: r.status };
+    if (typeof paintSection === 'function') paintSection();
+  });
+}
+function starText(n){ var out = ''; for (var i = 1; i <= 5; i++) out += i <= n ? '\u2605' : '\u2606'; return out; }
+function ratingsHtml(){
+  var html = '<h2 class="sec">Ratings <span class="hint">what accounts rate Pro once it has ended</span></h2>';
+  if (!RATINGS) return html + '<p class="note">Loading.</p>';
+  if (RATINGS.error) return html + '<p class="note">The ratings could not be loaded (' + esc(String(RATINGS.error)) + ').</p>';
+  var R = RATINGS, rows = R.rows || [], c = R.counts || [0, 0, 0, 0, 0];
+  html += '<p class="note">' + (R.count ? '<b>' + esc(String(R.average)) + ' out of 5</b> from ' + fmt(R.count) + (R.count === 1 ? ' rating' : ' ratings')
+    + ' (5 stars: ' + fmt(c[4]) + ', 4: ' + fmt(c[3]) + ', 3: ' + fmt(c[2]) + ', 2: ' + fmt(c[1]) + ', 1: ' + fmt(c[0]) + '). ' : 'No ratings yet. ')
+    + (R.asking ? '' : 'Nobody is being asked: PRO_RATINGS is off. ')
+    + (!R.showing ? 'Nothing is shown on the site: PRO_RATINGS_SHOW is off.' : R.count < R.minShown ? 'Nothing is shown on the site until there are ' + esc(String(R.minShown)) + ' ratings.' : 'The average and the words let through are on /pro and the home page.')
+    + '</p>';
+  if (RATE_MSG) html += '<p class="note" role="status">' + esc(RATE_MSG) + '</p>';
+  if (!rows.length) return html;
+  html += '<div class="card"><table class="tbl"><thead><tr><th>When</th><th>Account</th><th>Stars</th><th>After</th><th>Their words</th><th>On the site</th></tr></thead><tbody>';
+  for (var i = 0; i < rows.length; i++){
+    var r = rows[i];
+    var site = !r.comment ? '<span class="dim">no words</span>'
+      : !r.showOk ? '<span class="dim">did not allow it</span>'
+      : !r.username ? '<span class="dim">no account name</span>'
+      : (r.approved ? '<b>shown</b> ' : '') + '<button type="button" class="rate-show" data-user="' + esc(r.username) + '" data-show="' + (r.approved ? '0' : '1') + '">' + (r.approved ? 'Take down' : 'Show on the site') + '</button>';
+    html += '<tr><td>' + esc(r.at ? new Date(r.at).toLocaleDateString('en-GB') : '') + '</td><td>' + (r.username ? '@' + esc(r.username) : '<span class="dim">gone</span>') + '</td><td>' + starText(r.stars || 0) + '</td><td>'
+      + (r.plan === 'gift' ? 'the 7 days' : r.plan === 'monthly' ? 'paid or given Pro' : '') + '</td><td dir="auto">' + esc(r.comment || '') + '</td><td>' + site + '</td></tr>';
+  }
+  return html + '</tbody></table></div>';
+}
+function wireRatings(){
+  var btns = document.querySelectorAll('.rate-show');
+  for (var i = 0; i < btns.length; i++){
+    btns[i].addEventListener('click', async function(e){
+      var b = e.currentTarget;
+      b.disabled = true;
+      var r = await post('/api/admin/pro/ratings/show', { username: b.getAttribute('data-user'), show: b.getAttribute('data-show') === '1' });
+      RATE_MSG = r.ok ? (b.getAttribute('data-show') === '1' ? 'Shown on the site (within a minute).' : 'Taken down.') : 'That did not work (' + ((r.data && r.data.error) || r.status) + ').';
+      loadRatings();
+    });
+  }
+}
 function turnaroundHtml(){
   if (!PRO || PRO.error) return '';
   var s = PRO.settings || {}, m = s.match || {}, y = s.year || {}, g = PRO.giftsStarted || null;
@@ -2279,6 +2329,9 @@ function turnaroundHtml(){
     + '<button type="button" class="gift-mail" data-kind="end">ended</button> '
     + '<button type="button" class="gift-mail" data-kind="end" data-offer="1">ended, with the price (only for a fan who ticked the box)</button></td></tr>';
   html += '<tr><td>PRO_POST_OFFERS</td><td>' + onOff(s.postOffers) + ': Pro versions and the account offer on Post it and share</td></tr>';
+  html += '<tr><td>PRO_GIFT_PAUSE</td><td>' + onOff(s.giftPause) + ': no new 7 days are given or offered; the ones running keep running to their end</td></tr>';
+  html += '<tr><td>PRO_RATINGS</td><td>' + onOff(s.ratings) + ': an account whose Pro has ended is asked once what it rates it</td></tr>';
+  html += '<tr><td>PRO_RATINGS_SHOW</td><td>' + onOff(s.ratingsShow) + ': /pro and the home page show the average and the words you let through below</td></tr>';
   html += '</tbody></table></div>';
   html += '<p id="gift-mail-subject" class="note" role="status" aria-live="polite"></p>'
     + '<iframe id="gift-mail-frame" title="An email about the 7 days" sandbox="" hidden style="width:100%;height:760px;border:1px solid #8884;border-radius:8px;background:#f3f4f6"></iframe>';
@@ -2289,6 +2342,7 @@ function turnaroundHtml(){
     html += '<tr><td>The old Accept button</td><td>' + fmt(o.started || 0) + '</td><td>' + fmt(o.running || 0) + '</td><td>' + fmt(o.ended || 0) + '</td><td>' + fmt(o.boughtDuring || 0) + '</td><td>' + fmt(o.boughtAfter || 0) + (o.ended ? ' <span class="dim">' + pct(o.boughtAfter || 0, o.ended) + ' of ended</span>' : '') + '</td></tr>';
     html += '</tbody></table></div><p class="note">Bought means a real, paid order that was not refunded. A fan who bought while the gift ran is counted there and not again after it.</p>';
   }
+  html += ratingsHtml();
   html += '<h2 class="sec">Pro funnel <span class="hint">last ' + esc(String(currentDays)) + ' days</span></h2>';
   if (!PROFUNNEL) html += '<p class="note">Loading.</p>';
   else if (PROFUNNEL.error) html += '<p class="note">The Pro funnel could not be loaded (' + esc(String(PROFUNNEL.error)) + ').</p>';
@@ -2382,6 +2436,7 @@ function launchHtml(){
   return html;
 }
 function wireLaunch(){
+  wireRatings();
   /* The gift's emails, each as it would go out now, in a frame that can run nothing. */
   var gm = document.querySelectorAll('.gift-mail');
   for (var gi = 0; gi < gm.length; gi++) gm[gi].addEventListener('click', async function(e){

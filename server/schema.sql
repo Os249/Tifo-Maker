@@ -964,3 +964,26 @@ CREATE TABLE IF NOT EXISTS tifo_event_votes (
 );
 CREATE INDEX IF NOT EXISTS tifo_event_votes_design_idx ON tifo_event_votes (design_id);
 CREATE INDEX IF NOT EXISTS tifo_event_votes_user_idx ON tifo_event_votes (user_id);
+
+-- What an account rates Pro (28 Nov 2026, PRO_RATINGS; pro.ts ratingDue). One
+-- row per account, made when the question is first shown about a pass that
+-- ended (stars NULL until it is answered, so a question put away is not asked
+-- again for that pass). comment is the fan's own words, at most 280
+-- characters. show_ok_at is when the fan ticked "show my rating and words
+-- with my name" (never ticked for them); approved_at is when the admin let
+-- those words be shown on /pro and the home page (PRO_RATINGS_SHOW). The
+-- average counts every answer, shown or not. Each statement is safe to run
+-- again.
+CREATE TABLE IF NOT EXISTS pro_ratings (
+  user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  pass_id     UUID REFERENCES pro_passes(id) ON DELETE SET NULL,
+  plan        TEXT CHECK (plan IS NULL OR plan IN ('monthly', 'gift')),
+  asked_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  stars       SMALLINT CHECK (stars IS NULL OR stars BETWEEN 1 AND 5),
+  comment     TEXT CHECK (comment IS NULL OR char_length(comment) BETWEEN 1 AND 280),
+  show_ok_at  TIMESTAMPTZ,
+  lang        TEXT CHECK (lang IS NULL OR lang IN ('en', 'ar')),
+  rated_at    TIMESTAMPTZ,
+  approved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS pro_ratings_rated_idx ON pro_ratings (rated_at DESC) WHERE stars IS NOT NULL;

@@ -325,6 +325,18 @@ One title, one sentence, one blue action, at most one quiet alternative.
   with the other plans named under it as quiet links (`ui/proPlanList.ts`).
   Never "save", a percentage, a crossed-out price, "free months", "most
   popular" or a countdown: the suite fails on them.
+- **The rating and the pause (28 Nov 2026, docs/pro-ratings.md; behind
+  `PRO_RATINGS`, `PRO_RATINGS_SHOW`, `PRO_GIFT_PAUSE`).** When Pro has ended
+  the account is asked once what it rates it, on a visit of its own (never
+  with the end card): one sheet with five gold stars (a radio group, 44px
+  each), an optional line of the fan's words, an unticked box to show those
+  words with their username, one blue "Send my rating" and "Not now". It
+  sells nothing. /pro shows "What fans rate Pro" (`ui/proRated.ts`): the
+  average of every rating, the count, and the words that have both the fan's
+  tick and the owner's yes on /admin; on sale it sits right under the price
+  list. The home page has it as one row that leads to /pro. Nothing shows
+  under 5 ratings, and no rating is ever written by the site. While the 7
+  days are paused nothing on the site promises them.
 - **Pro on Post it.** Under the sheet's own buttons, never above them and
   never blue: one closed row ("Pro versions of this tifo") that opens to the
   three versions, a small marked preview of the fan's own tifo, then one way

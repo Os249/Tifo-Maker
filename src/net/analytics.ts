@@ -37,6 +37,7 @@ export type FunnelEvent =
   | 'event_vote'       // voted for an entry in an event
   | 'pro_limit'        // met a Pro limit card
   | 'pro_notify'       // asked to be told when Pro opens
+  | 'pro_rated'        // rated Pro once it had ended (ui/proSheets.ts openRatingSheet)
   | 'pro_ask_seen'     // the editor's founding-fans card asked them (priceAsk.ts)
   | 'pro_price'        // said what a month of Pro is worth (/pro or the editor's card)
   | 'pro_checkout'     // pressed Get Pro and was sent to Moyasar's page (payments v1)

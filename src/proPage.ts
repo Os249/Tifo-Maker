@@ -927,6 +927,16 @@ async function load(fresh = false): Promise<void> {
       }
     }
   }
+  // While no new 7 days are given (PRO_GIFT_PAUSE), the question about them is only for someone whose own are waiting or running.
+  if (state?.offer?.giftPaused && state.gift?.state !== 'offered' && state.gift?.state !== 'active') {
+    const q = document.querySelector<HTMLElement>('[data-i18n="pp.faq.q6"], [data-i18n="pp.faq.q6auto"]')?.closest('details');
+    if (q) q.hidden = true;
+  }
+  if (first) {
+    // What fans rate Pro: nothing unless the server says to show it (ui/proRated.ts).
+    const rated = document.getElementById('pp-rated');
+    if (rated) void import('./ui/proRated').then((m) => m.mountProRated(rated, 'page')).catch(() => {});
+  }
   if (first) track('pro_viewed');
   if (first && state?.offer?.paymentsOpen) offerSeen('page');
   if (first && plansMode()) {
