@@ -150,7 +150,8 @@ export function proNavOnSale(state: ProState | null): void {
 /**
  * The automatic gift's two moments (22 Nov 2026), from whatever page first
  * learns of them: the welcome while a gift that started by itself has not been
- * shown, and the end card once it has run out. Each is said once (the server
+ * shown, and the end card once it has run out; and the rating question once
+ * any Pro has ended (ProState.rate). Each is said once (the server
  * remembers), in one place: the sheets are ui/proSheets.ts, loaded only now.
  * A page asks at most once per load; a sheet that finds another first-run
  * layer up does nothing, and the next page load asks again.
@@ -158,16 +159,18 @@ export function proNavOnSale(state: ProState | null): void {
 let momentAsked = false;
 export function giftMoment(state: ProState | null): void {
   const g = state?.live ? state.gift : undefined;
-  if (!g || momentAsked) return;
-  const welcome = g.state === 'active' && g.welcome === true;
-  const ended = g.state === 'used' && g.endCard === true && state!.plan === 'free';
-  if (!welcome && !ended) return;
+  if (!state?.live || momentAsked) return;
+  const welcome = g?.state === 'active' && g.welcome === true;
+  const ended = g?.state === 'used' && g.endCard === true && state.plan === 'free';
+  // Pro has ended and the account has not rated it (28 Nov 2026): asked once, on a visit of its own, never with the end card.
+  const rate = !welcome && !ended && !!state.rate && state.plan === 'free';
+  if (!welcome && !ended && !rate) return;
   momentAsked = true;
   // A beat after the page settles, so it never lands on top of the page's own first paint.
   window.setTimeout(() => {
     void import('./proSheets')
-      .then((m) => (welcome ? m.openWelcomeSheet(state!) : m.openGiftEndSheet(state!)))
-      .then(() => { if (!document.querySelector('[data-pro-welcome], [data-pro-gift-end]')) momentAsked = false; })
+      .then((m) => (welcome ? m.openWelcomeSheet(state!) : ended ? m.openGiftEndSheet(state!) : m.openRatingSheet(state!)))
+      .then(() => { if (!document.querySelector('[data-pro-welcome], [data-pro-gift-end], [data-pro-rate]')) momentAsked = false; })
       .catch(() => { momentAsked = false; });
   }, 1200);
 }

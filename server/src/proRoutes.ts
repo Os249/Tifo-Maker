@@ -1,7 +1,9 @@
 /**
  * The Pro routes: what an account's Pro looks like (/api/pro), accepting the
  * 7-day gift, "tell me when Pro opens", the price question (/api/pro/price,
- * proPrice.ts), and the admin's grant, revoke and the price answers.
+ * proPrice.ts), what an account rates Pro once it has ended and what the pages
+ * show of that (28 Nov 2026), and the admin's grant, revoke, the price answers
+ * and the ratings.
  *
  * Every answer is computed here from the server's own records. Nothing a
  * browser sends can raise a limit, choose a plan or start a pass: the only
@@ -9,8 +11,8 @@
  * and which plan.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PLAN_WINDOWS, UNLISTED, autoGiftOn, giftMailsOn, matchPass, monthlyPriceInvalid, monthlyPriceSetting, postOffersOn, proMode, previewUsers, threePlansOn, yearPlan, yearPriceInvalid, PRODUCTS, type AllowanceKind, type MatchPass, type Product, type Window, type YearPlan } from './proPlan';
-import { disposableListStatus, type ProAccount, type ProService } from './pro';
+import { ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PLAN_WINDOWS, UNLISTED, autoGiftOn, giftMailsOn, giftPauseOn, ratingsOn, ratingsShowOn, matchPass, monthlyPriceInvalid, monthlyPriceSetting, postOffersOn, proMode, previewUsers, threePlansOn, yearPlan, yearPriceInvalid, PRODUCTS, type AllowanceKind, type MatchPass, type Product, type Window, type YearPlan } from './proPlan';
+import { RATING_MIN_SHOWN, disposableListStatus, rateInput, type ProAccount, type ProService, type RatingsShown } from './pro';
 import { GuestPace, PRICE_ANSWERS_MAX, PRICE_BANDS, accountVoter, deviceKey, deviceVoter, readPriceInput, summarizeAll } from './proPrice';
 import type { PriceAnswer } from './proRepo';
 import type { PaidOrder } from './payRepo';
@@ -104,6 +106,8 @@ const COUNT_FOR_MS = 60_000;
 
 /** The newest answers /admin lists in full (the summary counts them all; the CSV has every one). */
 const ADMIN_PRICE_ROWS = 300;
+/** Ratings /admin lists, the newest first. */
+const ADMIN_RATING_ROWS = 500;
 /** Passes /admin's Members tab is sent, the newest first. */
 const ADMIN_MEMBER_ROWS = 2000;
 
@@ -120,7 +124,9 @@ function publicOffer(p: PriceNow, paymentsOpen: boolean, checkout: 'invoice' | '
     // Pro's versions and the account offer show on Post it and share (PRO_POST_OFFERS).
     ...(postOffersOn() ? { post: true } : {}),
     // The gift starts by itself for a new account with a verified email (PRO_AUTO_GIFT): the account offer may say so.
-    ...(autoGiftOn() ? { autoGift: true } : {}),
+    // Not while new gifts are paused (PRO_GIFT_PAUSE): then nothing on the site promises the 7 days.
+    ...(autoGiftOn() && !giftPauseOn() ? { autoGift: true } : {}),
+    ...(giftPauseOn() ? { giftPaused: true } : {}),
     // Only said where Pro can be bought: the page's words follow them.
     ...(paymentsOpen && checkout === 'form' ? { checkout } : {}),
     // What every renewal costs: the regular price, whatever the first month costs.
@@ -186,6 +192,8 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
     ]);
     const { plan, pass } = holding;
     const allowances = await pro.allowances(user.id, holding);
+    // Pro ended and the account has not said what it rates it (PRO_RATINGS): the site asks, once.
+    const rate = await pro.ratingDue(acct, holding, gift).catch(() => null);
     return {
       live: true,
       signedIn: true,
@@ -200,6 +208,7 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
       // Only said to an account that has it: nobody else's answer changes.
       ...(renewal ? { renewal: true } : {}),
       ...(founder ? { founder } : {}),
+      ...(rate ? { rate } : {}),
       ...bought,
       soon: soonOffer(),
       now: pro.now().toISOString(),
@@ -283,6 +292,44 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
     if (!acct) return;
     await pro.giftUsed(acct, (req.body as { items?: unknown } | null)?.items).catch(() => false);
     return { ok: true };
+  });
+
+  // ------------------------------------------------------------ the rating ---
+  //
+  // (28 Nov 2026, PRO_RATINGS.) An account whose Pro has ended is asked once
+  // what it rates it: stars, words if it likes, and a box (never ticked for
+  // it) to let those words be shown with its name. Only an account that has
+  // held Pro can rate. PRO_RATINGS_SHOW puts the average and the allowed
+  // words on /pro and the home page.
+
+  app.post('/api/pro/rating/asked', cfg, async (req, reply) => {
+    const acct = await giftAccount(req, reply);
+    if (!acct) return;
+    await pro.ratingAsked(acct).catch(() => false);
+    return { ok: true };
+  });
+
+  app.post('/api/pro/rating', cfg, async (req, reply) => {
+    const acct = await giftAccount(req, reply);
+    if (!acct) return;
+    const input = rateInput(req.body);
+    if (!input) return reply.code(400).send({ error: 'stars must be a whole number from 1 to 5' });
+    const r = await pro.rate(acct, input);
+    if (!r.ok) return reply.code(r.reason === 'off' ? 404 : 403).send({ error: r.reason === 'off' ? 'not found' : 'only an account that has had Pro can rate it', reason: r.reason });
+    ratingsChanged();
+    return { ok: true };
+  });
+
+  /** What the pages show, worked out at most once a minute. */
+  let shown: { at: number; value: RatingsShown | null } = { at: -Infinity, value: null };
+  function ratingsChanged(): void {
+    shown = { at: -Infinity, value: null };
+  }
+  app.get('/api/pro/ratings', async (_req, reply) => {
+    void reply.header('cache-control', 'public, max-age=60');
+    const now = Date.now();
+    if (now - shown.at > COUNT_FOR_MS) shown = { at: now, value: await pro.ratingsShown().catch(() => null) };
+    return shown.value ? { show: true, ...shown.value } : { show: false };
   });
 
   // "Tell me when Pro opens": any account, now that /pro is open to everyone
@@ -448,12 +495,43 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
         match: ((m) => ({ asked: m.on, price: m.halalas / 100, days: m.days }))(matchPass()),
         year: ((y) => ({ asked: y.on, price: y.halalas / 100, days: y.days, priceInvalid: yearPriceInvalid() }))(yearPlan()),
         threePlans: threePlansOn(),
+        giftPause: giftPauseOn(), ratings: ratingsOn(), ratingsShow: ratingsShowOn(),
       },
       giftsStarted: await giftCounts(),
       cutoutConfigured: deps.cutoutConfigured(),
       paymentsOpen: deps.paymentsPublic?.() ?? false,
       account,
     };
+  });
+
+  /** Every rating, the newest first, with what the pages show of them now. */
+  app.get('/api/admin/pro/ratings', async (req, reply) => {
+    if (!(await deps.adminAccess(req))) return reply.code(403).send({ error: 'admin access required' });
+    void reply.header('cache-control', 'no-store');
+    const [counts, rows] = await Promise.all([pro.repo.ratingCounts(), pro.repo.ratingRows(ADMIN_RATING_ROWS)]);
+    const count = counts.reduce((s, n) => s + n, 0);
+    return {
+      asking: ratingsOn(), showing: ratingsShowOn(), minShown: RATING_MIN_SHOWN,
+      count, counts, average: count ? Math.round((counts.reduce((s, n, i) => s + n * (i + 1), 0) / count) * 10) / 10 : null,
+      rows: rows.map((r) => ({
+        username: r.username, stars: r.stars, comment: r.comment, plan: r.plan, lang: r.lang, at: r.ratedAt,
+        showOk: !!r.showOkAt, approved: !!r.approvedAt,
+      })),
+    };
+  });
+
+  /** Let one fan's words be shown on the site, or take them down. Only words their writer ticked the box for. */
+  app.post('/api/admin/pro/ratings/show', cfg, async (req, reply) => {
+    if (!(await deps.adminAccess(req))) return reply.code(403).send({ error: 'admin access required' });
+    const b = (req.body ?? {}) as { username?: unknown; show?: unknown };
+    const username = typeof b.username === 'string' ? b.username.trim() : '';
+    if (!USERNAME.test(username) || typeof b.show !== 'boolean') return reply.code(400).send({ error: 'a username and show (true or false) are required' });
+    const u = await deps.getUserByName(username).catch(() => null);
+    if (!u) return reply.code(404).send({ error: 'no such account' });
+    const ok = await pro.repo.ratingApprove(u.id, b.show, pro.now());
+    if (!ok) return reply.code(409).send({ error: 'this fan did not allow their words to be shown' });
+    ratingsChanged();
+    return { ok: true, shown: b.show };
   });
 
   /**

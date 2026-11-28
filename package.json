@@ -60,6 +60,8 @@
     "test:turnaround": "tsx server/test/turnaround.test.mts",
     "test:turnaround-ui": "node e2e-pro-turnaround.mjs",
     "test:plans": "tsx server/test/plans.test.mts",
+    "test:ratings": "tsx server/test/ratings.test.mts",
+    "test:ratings-ui": "node e2e-pro-ratings.mjs",
     "test:plans-ui": "node e2e-pro-plans.mjs",
     "test:soc": "tsx server/test/soc.test.mts",
     "test:deploy": "tsx server/test/deploy.test.mts",

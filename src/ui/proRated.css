@@ -1,0 +1,45 @@
+/*
+ * What fans rate Pro (ui/proRated.ts): the stars, the average and the fans'
+ * own words. Public-page roles (colorScheme.css); the gold is Pro's.
+ */
+.pro-star { width: 1em; height: 1em; flex: 0 0 auto; fill: currentColor; }
+
+.pro-stars { position: relative; display: inline-flex; flex: none; font-size: var(--fs-lg); line-height: 1; }
+.pro-stars-off, .pro-stars-on { display: inline-flex; gap: 2px; }
+.pro-stars-off { color: var(--line); }
+.pro-stars-on {
+  position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--pr-fill, 0%);
+  overflow: hidden; color: var(--pro-crown);
+}
+
+.pr-score { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.pr-avg { font-size: var(--fs-lg); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pr-count { font-size: var(--fs-md); color: var(--muted); }
+
+/* /pro: the block above the questions. */
+.pp-rated { margin: 48px 0 0; }
+/* On sale, right under the price list (proPage.css orders the page's parts): where a buyer is deciding. */
+#pp-open.on-sale > .pp-rated { order: 1; }
+.pp-rated h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-xl); font-weight: 800; }
+.pr-quotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); margin-top: var(--sp-4); }
+.pr-quote {
+  display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-4);
+  border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line);
+}
+.pr-quote .pro-stars { align-self: flex-start; font-size: var(--fs-base); }
+.pr-quote blockquote { margin: 0; font-size: var(--fs-md); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; }
+.pr-quote figcaption { font-size: var(--fs-sm); color: var(--muted); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[dir="rtl"] .pr-quote figcaption { text-align: end; }
+
+/* The home page: one row that leads to /pro. */
+.home-rated { display: flex; justify-content: center; padding: 0 var(--sp-5) var(--sp-8); }
+.home-rated[hidden] { display: none; }
+.pr-line {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-2) var(--sp-4);
+  min-height: 44px; padding: var(--sp-3) var(--sp-5); border-radius: var(--r-lg);
+  background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none;
+  transition: border-color var(--duration-quick) var(--ease-smooth-out);
+}
+.pr-line:hover { border-color: var(--pro-line); }
+.pr-line:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
+.pr-line-title { font-size: var(--fs-md); font-weight: 700; color: var(--ink); }

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PAID_PLANS, PLAN_RANK, PLAN_WINDOWS, autoGiftOn, cycleOf, liveFor, periodEnd, periodKey,
+  ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PAID_PLANS, PLAN_RANK, PLAN_WINDOWS, autoGiftOn, cycleOf, giftPauseOn, liveFor, periodEnd, periodKey, ratingsOn, ratingsShowOn,
   type AllowanceKind, type PassPlan, type PlanKind, type Window,
 } from './proPlan';
 import type { ProGift, ProPass, ProRepository } from './proRepo';
@@ -123,6 +123,44 @@ export const GIFT_END_CARD_DAYS = 14;
 export const GIFT_USE_KEYS = 12;
 /** An item's key as the browser names it: one of the interface's own string keys. */
 const USE_KEY = /^[a-z][A-Za-z0-9.]{1,39}$/;
+
+/** The rating is asked for this long after Pro ends; later than that, the moment has passed. */
+export const RATING_ASK_DAYS = 30;
+/** The average is shown once this many accounts have answered: fewer says more about them than about Pro. */
+export const RATING_MIN_SHOWN = 5;
+/** Fans' words shown at most. */
+export const RATING_QUOTES_SHOWN = 6;
+/** A rating's words, at most (schema.sql pro_ratings.comment). */
+export const RATING_COMMENT_MAX = 280;
+
+export interface RatingInput {
+  stars: number;
+  comment: string | null;
+  /** "Show my rating and words with my name": the fan's own tick. */
+  show: boolean;
+  lang: 'en' | 'ar' | null;
+}
+
+export interface RatingsShown {
+  count: number;
+  /** To one decimal. */
+  average: number;
+  quotes: { stars: number; comment: string; username: string; lang: 'en' | 'ar' | null }[];
+}
+
+/**
+ * A rating as a browser sent it, checked: whole stars from 1 to 5; the words
+ * with control characters gone, runs of white space made one space, and cut
+ * to RATING_COMMENT_MAX. Null when the stars are not a rating.
+ */
+export function rateInput(body: unknown): RatingInput | null {
+  const b = (body ?? {}) as { stars?: unknown; comment?: unknown; show?: unknown; lang?: unknown };
+  if (typeof b.stars !== 'number' || !Number.isInteger(b.stars) || b.stars < 1 || b.stars > 5) return null;
+  const text = typeof b.comment === 'string'
+    ? [...b.comment.replace(/[\u0000-\u001f\u007f‎‏‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, RATING_COMMENT_MAX).join('').trim()
+    : '';
+  return { stars: b.stars, comment: text || null, show: b.show === true, lang: b.lang === 'ar' ? 'ar' : b.lang === 'en' ? 'en' : null };
+}
 
 export interface ProServiceOptions {
   env?: NodeJS.ProcessEnv;
@@ -255,6 +293,11 @@ export class ProService {
     return autoGiftOn(this.env);
   }
 
+  /** No new gifts are given for now (PRO_GIFT_PAUSE=on); the ones running keep running. */
+  giftPaused(): boolean {
+    return giftPauseOn(this.env);
+  }
+
   /**
    * The gift as this account sees it, offering it first when they qualify.
    * Only for accounts the new rules apply to. An offer never lapses: it waits
@@ -263,12 +306,16 @@ export class ProService {
   async giftFor(acct: ProAccount, lang: 'en' | 'ar' | null = null): Promise<GiftState> {
     if (!this.live(acct.username)) return { state: 'none' };
     const now = this.now();
+    // No new gifts for now (PRO_GIFT_PAUSE): nobody is offered one and none starts. One that has started is
+    // read below as it always was, so it runs to its end and says so.
+    const paused = this.giftPaused();
     let g: ProGift | null = await this.repo.gift(acct.id);
     if (!g) {
-      if (!(await this.giftEligible(acct))) return { state: 'none' };
+      if (paused || !(await this.giftEligible(acct))) return { state: 'none' };
       g = await this.repo.offerGift(acct.id, now);
     }
     if (!g.acceptedAt) {
+      if (paused) return { state: 'none' };
       // The automatic gift: it starts here, the first time its holder is on the site with a verified email
       // (a new account: as soon as the email is verified; an old one: its next visit, never unseen). An
       // offer made before the switch (the old Accept card) starts the same way, if its holder still qualifies.
@@ -351,6 +398,82 @@ export class ProService {
     const r = await this.repo.acceptGift(acct.id, this.now(), OFFER.gift.days);
     if (!r.ok) return { ok: false, reason: r.reason === 'none' ? 'not_eligible' : 'used' };
     return { ok: true, endsAt: r.pass.endsAt };
+  }
+
+  // ---------------------------------------------------------------- rating ---
+
+  /** An account whose Pro ended is asked what it rates it (PRO_RATINGS=on). */
+  ratings(): boolean {
+    return ratingsOn(this.env);
+  }
+
+  /** The last pass of an account that has ended by running out (not one taken back: a refund is not asked for stars). */
+  private async endedPass(userId: string, now: Date): Promise<ProPass | null> {
+    const t = now.getTime();
+    const ended = (await this.repo.allPasses(userId)).filter((p) => !p.revokedAt && Date.parse(p.endsAt) <= t);
+    return ended.sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt))[0] ?? null;
+  }
+
+  /**
+   * Whether to ask this account now what it rates Pro: its Pro has ended in
+   * the last RATING_ASK_DAYS, it holds none now, it has not answered, and it
+   * was not asked about this pass already. The gift's own end card comes
+   * first: the question waits for the visit after it.
+   */
+  async ratingDue(acct: ProAccount, holding: Holding, gift: GiftState): Promise<{ plan: PassPlan } | null> {
+    if (!this.ratings() || !this.live(acct.username) || holding.plan !== 'free') return null;
+    if (gift.state === 'used' && gift.endCard) return null;
+    const now = this.now();
+    const pass = await this.endedPass(acct.id, now);
+    if (!pass || now.getTime() - Date.parse(pass.endsAt) > RATING_ASK_DAYS * 24 * 3600_000) return null;
+    const r = await this.repo.rating(acct.id);
+    if (r && (r.stars || r.passId === pass.id)) return null;
+    return { plan: pass.plan };
+  }
+
+  /** The question was shown: it is not shown again for this pass, on this device or another. */
+  async ratingAsked(acct: ProAccount): Promise<boolean> {
+    if (!this.ratings() || !this.live(acct.username)) return false;
+    const pass = await this.endedPass(acct.id, this.now());
+    if (!pass) return false;
+    const r = await this.repo.rating(acct.id);
+    if (r?.stars || r?.passId === pass.id) return false;
+    await this.repo.ratingAsked(acct.id, pass.id, pass.plan, this.now());
+    return true;
+  }
+
+  /**
+   * Keep an account's rating. Only an account that has held Pro can rate it
+   * (a pass that has started, running or ended), so every star on the site is
+   * from someone who used it. The words are the fan's own, tidied (rateInput).
+   */
+  async rate(acct: ProAccount, input: RatingInput): Promise<{ ok: true } | { ok: false; reason: 'off' | 'no_pro' }> {
+    if (!this.ratings() || !this.live(acct.username)) return { ok: false, reason: 'off' };
+    const now = this.now();
+    const held = (await this.repo.allPasses(acct.id)).filter((p) => Date.parse(p.startsAt) <= now.getTime());
+    if (!held.length) return { ok: false, reason: 'no_pro' };
+    const pass = (await this.endedPass(acct.id, now)) ?? held.sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt))[0];
+    await this.repo.putRating(acct.id, { passId: pass.id, plan: pass.plan, stars: input.stars, comment: input.comment, showOk: input.show && !!input.comment, lang: input.lang }, now);
+    return { ok: true };
+  }
+
+  /**
+   * What the site may show of the ratings (PRO_RATINGS_SHOW=on): the average
+   * of every answer, good or bad, once there are RATING_MIN_SHOWN of them, and
+   * the words their writers allowed and the admin let through. Null: nothing
+   * is shown.
+   */
+  async ratingsShown(): Promise<RatingsShown | null> {
+    if (!ratingsShowOn(this.env)) return null;
+    const counts = await this.repo.ratingCounts();
+    const count = counts.reduce((s, n) => s + n, 0);
+    if (count < RATING_MIN_SHOWN) return null;
+    const sum = counts.reduce((s, n, i) => s + n * (i + 1), 0);
+    const quotes = await this.repo.ratingQuotes(RATING_QUOTES_SHOWN);
+    return {
+      count, average: Math.round((sum / count) * 10) / 10,
+      quotes: quotes.map((q) => ({ stars: q.stars, comment: q.comment, username: q.username, lang: q.lang })),
+    };
   }
 
   /** Accounts showing the crown beside their name (Pro running now, the gift included). Empty while Pro is off. */

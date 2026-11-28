@@ -144,7 +144,66 @@ export interface PriceAnswerPut {
   max: number;
 }
 
+/**
+ * What an account rates Pro, asked once its Pro has ended (pro.ts ratingDue).
+ * One row per account: made when the question is first shown (stars null
+ * until answered), so a question put away is not asked again for that pass.
+ */
+export interface ProRating {
+  userId: string;
+  /** The pass whose end the question was about. */
+  passId: string | null;
+  plan: PassPlan | null;
+  askedAt: string;
+  stars: number | null;
+  comment: string | null;
+  /** When its writer ticked "show my words with my name" (never ticked for them); null: no. */
+  showOkAt: string | null;
+  lang: 'en' | 'ar' | null;
+  ratedAt: string | null;
+  /** When the admin let the words be shown on the site; null: not shown. */
+  approvedAt: string | null;
+}
+
+/** A rating as /admin lists it. */
+export interface ProRatingRow extends ProRating {
+  username: string | null;
+}
+
+/** Words a fan allowed on the site, and the admin let through. */
+export interface ProRatingQuote {
+  stars: number;
+  comment: string;
+  username: string;
+  lang: 'en' | 'ar' | null;
+  ratedAt: string;
+}
+
+export interface ProRatingPut {
+  passId: string | null;
+  plan: PassPlan | null;
+  stars: number;
+  comment: string | null;
+  showOk: boolean;
+  lang: 'en' | 'ar' | null;
+}
+
 export interface ProRepository {
+  /** The account's rating row, answered or only asked. */
+  rating(userId: string): Promise<ProRating | null>;
+  /** The question was shown about this pass: kept, without touching an answer already given. */
+  ratingAsked(userId: string, passId: string, plan: PassPlan, now: Date): Promise<void>;
+  /** Keep the account's answer, in place of any earlier one. New words, or the tick taken off, need the admin's yes again. */
+  putRating(userId: string, r: ProRatingPut, now: Date): Promise<void>;
+  /** How many accounts gave each number of stars: index 0 is one star, index 4 is five. */
+  ratingCounts(): Promise<number[]>;
+  /** Words that may be shown: their writer ticked the box and the admin let them through. The newest first. */
+  ratingQuotes(limit: number): Promise<ProRatingQuote[]>;
+  /** Every answer, the newest first, for /admin. */
+  ratingRows(limit: number): Promise<ProRatingRow[]>;
+  /** The admin lets an answer's words be shown, or takes them down. False when there is nothing to show (no words, or no tick). */
+  ratingApprove(userId: string, ok: boolean, now: Date): Promise<boolean>;
+
   /**
    * Add `n` to every slot, or to none. ok=false when any slot would pass its
    * limit; `used` is what each slot holds after (or still holds, on refusal).
@@ -236,12 +295,71 @@ export class MemoryProRepository implements ProRepository {
   private notifies = new Set<string>();
   private prices = new Map<string, PriceAnswer & { userId: string | null; seq: number }>();
   private priceSeq = 0;
+  private ratings = new Map<string, ProRating>();
 
   /** `nameOf` names an account for /admin's list (the memory auth store's usernameOf). */
   constructor(private readonly nameOf: (userId: string) => string | null = () => null) {}
 
   private ck(userId: string, kind: AllowanceKind, key: string): string {
     return `${userId}|${kind}|${key}`;
+  }
+
+  async rating(userId: string): Promise<ProRating | null> {
+    const r = this.ratings.get(userId);
+    return r ? { ...r } : null;
+  }
+
+  async ratingAsked(userId: string, passId: string, plan: PassPlan, now: Date): Promise<void> {
+    const had = this.ratings.get(userId);
+    if (had) {
+      had.passId = passId;
+      had.plan = plan;
+      had.askedAt = now.toISOString();
+      return;
+    }
+    this.ratings.set(userId, { userId, passId, plan, askedAt: now.toISOString(), stars: null, comment: null, showOkAt: null, lang: null, ratedAt: null, approvedAt: null });
+  }
+
+  async putRating(userId: string, r: ProRatingPut, now: Date): Promise<void> {
+    const had = this.ratings.get(userId);
+    const same = !!had && had.comment === r.comment && r.showOk && !!had.showOkAt;
+    this.ratings.set(userId, {
+      userId, passId: r.passId ?? had?.passId ?? null, plan: r.plan ?? had?.plan ?? null, askedAt: had?.askedAt ?? now.toISOString(),
+      stars: r.stars, comment: r.comment, showOkAt: r.showOk ? (had?.showOkAt ?? now.toISOString()) : null, lang: r.lang,
+      ratedAt: now.toISOString(), approvedAt: same ? had!.approvedAt : null,
+    });
+  }
+
+  async ratingCounts(): Promise<number[]> {
+    const out = [0, 0, 0, 0, 0];
+    for (const r of this.ratings.values()) if (r.stars) out[r.stars - 1]++;
+    return out;
+  }
+
+  async ratingQuotes(limit: number): Promise<ProRatingQuote[]> {
+    const out: ProRatingQuote[] = [];
+    for (const r of [...this.ratings.values()].sort((a, b) => Date.parse(b.ratedAt ?? b.askedAt) - Date.parse(a.ratedAt ?? a.askedAt))) {
+      const username = this.nameOf(r.userId);
+      if (!r.stars || !r.comment || !r.showOkAt || !r.approvedAt || !r.ratedAt || !username) continue;
+      out.push({ stars: r.stars, comment: r.comment, username, lang: r.lang, ratedAt: r.ratedAt });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  async ratingRows(limit: number): Promise<ProRatingRow[]> {
+    return [...this.ratings.values()]
+      .filter((r) => r.stars)
+      .sort((a, b) => Date.parse(b.ratedAt!) - Date.parse(a.ratedAt!))
+      .slice(0, limit)
+      .map((r) => ({ ...r, username: this.nameOf(r.userId) || null }));
+  }
+
+  async ratingApprove(userId: string, ok: boolean, now: Date): Promise<boolean> {
+    const r = this.ratings.get(userId);
+    if (!r || !r.stars || !r.comment || !r.showOkAt) return false;
+    r.approvedAt = ok ? now.toISOString() : null;
+    return true;
   }
 
   async take(userId: string, kind: AllowanceKind, slots: AllowanceSlot[], n: number): Promise<{ ok: boolean; used: number[] }> {
@@ -622,8 +740,96 @@ function rowToPrice(r: Record<string, unknown>): PriceAnswer {
   };
 }
 
+const RATING_COLS = 'r.user_id, r.pass_id, r.plan, r.asked_at, r.stars, r.comment, r.show_ok_at, r.lang, r.rated_at, r.approved_at';
+
+function rowToRating(r: Record<string, unknown>): ProRating {
+  return {
+    userId: String(r.user_id),
+    passId: r.pass_id ? String(r.pass_id) : null,
+    plan: r.plan == null ? null : normalizePlan(String(r.plan)),
+    askedAt: iso(r.asked_at as string)!,
+    stars: r.stars == null ? null : Number(r.stars),
+    comment: r.comment == null ? null : String(r.comment),
+    showOkAt: iso((r.show_ok_at ?? null) as string | null),
+    lang: r.lang === 'ar' ? 'ar' : r.lang === 'en' ? 'en' : null,
+    ratedAt: iso((r.rated_at ?? null) as string | null),
+    approvedAt: iso((r.approved_at ?? null) as string | null),
+  };
+}
+
 export class PgProRepository implements ProRepository {
   constructor(private readonly pool: pg.Pool) {}
+
+  async rating(userId: string): Promise<ProRating | null> {
+    const r = await this.pool.query(`SELECT ${RATING_COLS} FROM pro_ratings r WHERE r.user_id = $1`, [userId]);
+    return r.rows[0] ? rowToRating(r.rows[0]) : null;
+  }
+
+  async ratingAsked(userId: string, passId: string, plan: PassPlan, now: Date): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO pro_ratings (user_id, pass_id, plan, asked_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id) DO UPDATE SET pass_id = EXCLUDED.pass_id, plan = EXCLUDED.plan, asked_at = EXCLUDED.asked_at`,
+      [userId, passId, plan, now],
+    );
+  }
+
+  async putRating(userId: string, r: ProRatingPut, now: Date): Promise<void> {
+    // The admin's yes holds only for the words it was given to, and only while their writer's tick stays on.
+    await this.pool.query(
+      `INSERT INTO pro_ratings (user_id, pass_id, plan, asked_at, stars, comment, show_ok_at, lang, rated_at)
+       VALUES ($1, $2, $3, $7, $4, $5, CASE WHEN $6 THEN $7::timestamptz ELSE NULL END, $8, $7)
+       ON CONFLICT (user_id) DO UPDATE SET
+         pass_id = COALESCE(EXCLUDED.pass_id, pro_ratings.pass_id), plan = COALESCE(EXCLUDED.plan, pro_ratings.plan),
+         stars = EXCLUDED.stars, lang = EXCLUDED.lang, rated_at = EXCLUDED.rated_at,
+         approved_at = CASE WHEN $6 AND pro_ratings.show_ok_at IS NOT NULL AND pro_ratings.comment IS NOT DISTINCT FROM EXCLUDED.comment
+                            THEN pro_ratings.approved_at ELSE NULL END,
+         show_ok_at = CASE WHEN $6 THEN COALESCE(pro_ratings.show_ok_at, EXCLUDED.show_ok_at) ELSE NULL END,
+         comment = EXCLUDED.comment`,
+      [userId, r.passId, r.plan, r.stars, r.comment, r.showOk, now, r.lang],
+    );
+  }
+
+  async ratingCounts(): Promise<number[]> {
+    const r = await this.pool.query('SELECT stars, count(*)::int AS n FROM pro_ratings WHERE stars IS NOT NULL GROUP BY stars');
+    const out = [0, 0, 0, 0, 0];
+    for (const x of r.rows) {
+      const s = Number(x.stars);
+      if (s >= 1 && s <= 5) out[s - 1] = Number(x.n);
+    }
+    return out;
+  }
+
+  async ratingQuotes(limit: number): Promise<ProRatingQuote[]> {
+    const r = await this.pool.query(
+      `SELECT r.stars, r.comment, r.lang, r.rated_at, u.username
+       FROM pro_ratings r JOIN users u ON u.id = r.user_id
+       WHERE r.stars IS NOT NULL AND r.comment IS NOT NULL AND r.show_ok_at IS NOT NULL AND r.approved_at IS NOT NULL AND u.username IS NOT NULL
+       ORDER BY r.rated_at DESC LIMIT $1`,
+      [limit],
+    );
+    return r.rows.map((x) => ({
+      stars: Number(x.stars), comment: String(x.comment), username: String(x.username),
+      lang: x.lang === 'ar' ? 'ar' as const : x.lang === 'en' ? 'en' as const : null, ratedAt: iso(x.rated_at as string)!,
+    }));
+  }
+
+  async ratingRows(limit: number): Promise<ProRatingRow[]> {
+    const r = await this.pool.query(
+      `SELECT ${RATING_COLS}, u.username FROM pro_ratings r LEFT JOIN users u ON u.id = r.user_id
+       WHERE r.stars IS NOT NULL ORDER BY r.rated_at DESC LIMIT $1`,
+      [limit],
+    );
+    return r.rows.map((x) => ({ ...rowToRating(x), username: x.username ? String(x.username) : null }));
+  }
+
+  async ratingApprove(userId: string, ok: boolean, now: Date): Promise<boolean> {
+    const r = await this.pool.query(
+      `UPDATE pro_ratings SET approved_at = CASE WHEN $2 THEN $3::timestamptz ELSE NULL END
+       WHERE user_id = $1 AND stars IS NOT NULL AND comment IS NOT NULL AND show_ok_at IS NOT NULL`,
+      [userId, ok, now],
+    );
+    return (r.rowCount ?? 0) > 0;
+  }
 
   async take(userId: string, kind: AllowanceKind, slots: AllowanceSlot[], n: number): Promise<{ ok: boolean; used: number[] }> {
     if (!slots.length) return { ok: true, used: [] };

@@ -4105,6 +4105,24 @@ export const STRINGS: Record<string, { en: string; ar: string }> = {
     ar: 'وصلت دفعتك! باقة المباراة شغّالة لين {date}. والإيصال في طريقه لإيميلك.',
   },
   'pu.itemMatch': { en: 'Pro match pass, {hours} hours', ar: 'برو، باقة المباراة {hours} ساعة' },
+  // ---- the rating, asked once Pro has ended (ui/proSheets.ts openRatingSheet; 28 Nov 2026) ----
+  'ra.title': { en: 'How was Pro?', ar: 'كيف كان برو معك؟' },
+  'ra.lead': { en: 'Your Pro has ended. How many stars do you give it? One tap is enough.', ar: 'خلص برو عندك. كم نجمة تعطيه؟ ضغطة وحدة تكفي.' },
+  'ra.stars': { en: 'Your rating', ar: 'تقييمك' },
+  'ra.star': { en: '{n} out of 5 stars', ar: '{n} من 5 نجوم' },
+  'ra.why': { en: 'Tell us why (optional)', ar: 'قل لنا ليش (اختياري)' },
+  'ra.whyPh': { en: 'What you liked, or what to fix…', ar: 'وش عجبك، أو وش نصلّح…' },
+  'ra.show': { en: 'Show my words on TifoMaker with my username.', ar: 'اعرضوا كلامي في الموقع مع اسم حسابي.' },
+  'ra.send': { en: 'Send my rating', ar: 'ارسل تقييمي' },
+  'ra.pick': { en: 'Pick your stars first.', ar: 'اختر نجومك أول.' },
+  'ra.sending': { en: 'Sending…', ar: 'نرسل…' },
+  'ra.failed': { en: 'That did not send. Check your connection and try again.', ar: 'ما انرسل. تأكد من النت وجرّب مرة ثانية.' },
+  'ra.thanksTitle': { en: 'Thanks for rating Pro', ar: 'شكرًا على تقييمك' },
+  'ra.thanks': { en: 'It helps other fans decide, and tells us what to fix.', ar: 'تقييمك يساعد المشجعين يقررون، ويعرّفنا وش نصلّح.' },
+  // What fans rate Pro, on /pro and the home page (ui/proRated.ts).
+  'rd.title': { en: 'What fans rate Pro', ar: 'تقييم المشجعين لبرو' },
+  'rd.avg': { en: '{avg} out of 5', ar: '{avg} من 5' },
+  'rd.count': { en: '{n} ratings, all from fans who have had Pro', ar: 'عدد التقييمات {n}، وكلها من مشجعين جرّبوا برو' },
   // /pro's question about the 7 days, once they start by themselves (PRO_AUTO_GIFT).
   'pp.faq.q6auto': { en: 'How do the 7 free days work?', ar: 'كيف تشتغل الـ7 أيام المجانية؟' },
   'pp.faq.a6auto': {

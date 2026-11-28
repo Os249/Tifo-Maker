@@ -361,3 +361,25 @@
 .account-offer .ao-google:hover { background: var(--pro-surface-2); }
 .account-offer .ao-google:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
 .account-offer .ao-google[hidden] { display: none; }
+
+/* ---- the rating, asked once Pro has ended (ui/proSheets.ts openRatingSheet) ---- */
+.pro-rate { margin: 0 0 var(--sp-4); padding: 0; border: 0; min-width: 0; }
+.pro-rate > legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--pro-text); }
+.pro-rate-row { display: flex; gap: var(--sp-1); }
+.pro-rate-star {
+  position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-md);
+  font-size: var(--fs-2xl); color: var(--pro-hairline); cursor: pointer;
+  transition: color var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out);
+}
+.pro-rate-star > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pro-rate-star > .pro-star { width: 1em; height: 1em; fill: currentColor; pointer-events: none; }
+.pro-rate-star.on { color: var(--pro-crown); }
+.pro-rate-star:hover { transform: scale(1.08); }
+.pro-rate-star:has(input:focus-visible) { outline: 2px solid var(--blue-500); outline-offset: 2px; }
+.pro-rate-why { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-weight: 600; color: var(--pro-text); text-align: start; }
+.pro-rate-why > textarea {
+  width: 100%; min-height: 76px; padding: var(--sp-3); border-radius: var(--r-md); resize: vertical;
+  font: inherit; font-size: var(--fs-base); font-weight: 400; line-height: 1.5;
+  color: var(--pro-text); background: var(--pro-surface-2); border: 1px solid var(--pro-hairline);
+}
+.pro-rate-why > textarea:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 1px; }

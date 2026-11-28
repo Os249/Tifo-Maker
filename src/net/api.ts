@@ -2085,6 +2085,8 @@ export interface ProOffer {
   post?: boolean;
   /** A new account with a verified email gets the 7 days by itself (server: PRO_AUTO_GIFT). */
   autoGift?: boolean;
+  /** No new 7 days are given for now (server: PRO_GIFT_PAUSE): nothing on the site promises them. */
+  giftPaused?: boolean;
 }
 
 /**
@@ -2130,6 +2132,8 @@ export interface ProState {
   founder?: FounderState;
   allowances?: Record<AllowanceKind, Allowance>;
   gift?: GiftState;
+  /** This account's Pro has ended and it has not said what it rates it: ask, once (server: PRO_RATINGS). */
+  rate?: { plan: ProPlan };
   notified?: boolean;
   offer?: ProOffer;
   soon?: ProSoon;
@@ -2198,6 +2202,41 @@ export async function giftWelcomed(offers: boolean): Promise<void> {
 export async function giftEndSeen(): Promise<void> {
   await giftPost('end-seen', {});
   proMemo = null;
+}
+
+/** The rating question was shown: the server does not ask again about this pass. */
+export async function proRatingAsked(): Promise<void> {
+  await fetch(`${API}/pro/rating/asked`, { method: 'POST', headers: authHeaders(true), body: '{}' })
+    .then((res) => res.text())
+    .catch(() => '');
+  proMemo = null;
+}
+
+/** Send what this account rates Pro: stars, its own words if any, and whether those words may be shown with its name. */
+export async function sendProRating(r: { stars: number; comment: string; show: boolean; lang: 'en' | 'ar' }): Promise<boolean> {
+  const ok = await fetch(`${API}/pro/rating`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify(r) })
+    .then(async (res) => {
+      await res.text().catch(() => '');
+      return res.ok;
+    })
+    .catch(() => false);
+  proMemo = null;
+  return ok;
+}
+
+/** What the site shows of Pro's ratings (server/src/pro.ts ratingsShown). `show` false: nothing is shown. */
+export interface ProRatings {
+  show: boolean;
+  count?: number;
+  average?: number;
+  quotes?: { stars: number; comment: string; username: string; lang: 'en' | 'ar' | null }[];
+}
+
+export function fetchProRatings(): Promise<(ProRatings & { count: number; average: number; quotes: NonNullable<ProRatings['quotes']> }) | null> {
+  return fetch(`${API}/pro/ratings`)
+    .then(async (r) => (r.ok ? ((await r.json()) as ProRatings) : null))
+    .then((d) => (d?.show && typeof d.count === 'number' && typeof d.average === 'number' ? { show: true, count: d.count, average: d.average, quotes: d.quotes ?? [] } : null))
+    .catch(() => null);
 }
 
 /** An export carrying these Pro items left the site while the gift ran (ui/proUse.ts): kept for the end card. */

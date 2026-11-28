@@ -231,6 +231,9 @@ export const OFFER = {
 //   PRO_YEAR_PRICE=89.99     its price in riyals (default OFFER.year.price).
 //   PRO_THREE_PLANS=on       /pro is the three-plan page (the price list), and the
 //                            sheets name every plan on sale beside the month.
+//   PRO_GIFT_PAUSE=on        no new 7 days are given; the ones running keep running.
+//   PRO_RATINGS=on           an account whose Pro ended is asked what it rates it.
+//   PRO_RATINGS_SHOW=on      /pro and the home page show the ratings.
 
 const settingOn = (v: string | undefined): boolean => (v ?? '').trim().toLowerCase() === 'on';
 
@@ -314,6 +317,22 @@ export const threePlansOn = (env: NodeJS.ProcessEnv = process.env): boolean => s
 export const autoGiftOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_AUTO_GIFT);
 /** The gift's emails are sent. Only with the automatic gift: the old Accept gift never had emails. */
 export const giftMailsOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_GIFT_MAILS) && autoGiftOn(env);
+/**
+ * No new 7 days are given (28 Nov 2026, PRO_GIFT_PAUSE=on): nobody is offered
+ * the gift and none starts, by itself or from the Accept button, until
+ * accounts can be checked by more than an email (a phone number). A gift that
+ * is already running keeps running to its end, with its emails and its end
+ * card: this switch never touches a pass. Removing it gives the gift back as
+ * PRO_AUTO_GIFT has it.
+ */
+export const giftPauseOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_GIFT_PAUSE);
+/**
+ * The rating (28 Nov 2026). PRO_RATINGS=on: an account whose Pro has ended is
+ * asked once what it rates it. PRO_RATINGS_SHOW=on: /pro and the home page
+ * show the average and the words their writers allowed (proRating.ts).
+ */
+export const ratingsOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_RATINGS);
+export const ratingsShowOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_RATINGS_SHOW);
 /** Pro's versions and the account offer show on the Post it sheet and the share dialog. */
 export const postOffersOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_POST_OFFERS);
 

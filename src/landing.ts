@@ -216,6 +216,14 @@ document.getElementById('foot-feedback')?.addEventListener('click', async () => 
   openFeedbackModal('other');
 });
 
+// What fans rate Pro, in one row above the last call: nothing unless the server
+// says to show it (ui/proRated.ts). Lazy and after the page is idle.
+{
+  const rated = document.getElementById('home-rated');
+  const go = (): void => { if (rated) void import('./ui/proRated').then((m) => m.mountProRated(rated, 'line')).catch(() => {}); };
+  if ('requestIdleCallback' in window) window.requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
+}
+
 // A tifo event's band, while one is on (ui/eventBand.ts): nothing otherwise.
 // Lazy, like the feedback modal: the page's start carries none of its code.
 {

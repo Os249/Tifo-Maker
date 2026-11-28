@@ -1521,9 +1521,14 @@ export interface PayLegalMore {
   /**
    * The automatic gift, while it is on (it needs no sale: shown whenever Pro
    * is on): <template data-pay="gift"> with {{giftDays}}; and, when its emails
-   * are on too, <template data-pay="giftmail">.
+   * are on too, <template data-pay="giftmail">. <template data-pay="giftterms">
+   * is the promise of the days to an account that never had them: left out
+   * while `paused` (PRO_GIFT_PAUSE), when what is kept about the days already
+   * given still stands and no new ones are promised.
    */
-  gift?: { days: number; mails: boolean } | null;
+  gift?: { days: number; mails: boolean; paused?: boolean } | null;
+  /** Accounts are asked what they rate Pro when it ends (PRO_RATINGS): <template data-pay="rating"> says what is kept. */
+  rating?: boolean;
 }
 
 export function payLegal(html: string, onSale: boolean, renew = false, more: PayLegalMore = {}): string {
@@ -1552,6 +1557,8 @@ export function payLegal(html: string, onSale: boolean, renew = false, more: Pay
   }
   const gift = more.gift ?? null;
   out = keep(out, 'gift', !!gift);
+  out = keep(out, 'giftterms', !!gift && !gift.paused);
+  out = keep(out, 'rating', more.rating === true);
   out = keep(out, 'giftmail', !!gift?.mails);
   if (gift) out = out.replace(/\{\{giftDays\}\}/g, String(gift.days));
   if (l) {
