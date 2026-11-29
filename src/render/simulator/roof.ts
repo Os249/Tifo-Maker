@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RoofCoverage, RoofSpec, StadiumTemplate } from '../../core/types';
 import { standIndexOfU } from '../../core/tifoSpec';
+import { ROOF_SHAPE_DEFAULTS } from '../../core/roofEdge';
 
 /**
  * The roof over the bowl.
@@ -161,12 +162,10 @@ function endCaps(innerTop: Pt[], outerTop: Pt[], innerBot: Pt[], outerBot: Pt[],
 }
 
 export const ROOF_DEFAULTS = {
-  coverage: 'ring' as RoofCoverage,
-  reach: 0.5,
+  // The shape is core's, because the banner rig asks where the leading edge
+  // is without a scene (core/roofEdge.ts).
+  ...ROOF_SHAPE_DEFAULTS,
   overhang: 5,
-  rise: 6,
-  slope: 2,
-  thickness: 1.2,
   color: 0x23272e,
   underColor: 0xb9bfc8,
 };

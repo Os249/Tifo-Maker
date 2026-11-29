@@ -691,10 +691,24 @@ export function hangAnchorV(frame: StandFrame, tier: number): number {
  * fixed in its gap. That is what decides where a short banner sits: a short
  * ground-fixed one still stands on the ground, with air above it.
  */
+/**
+ * The highest a flown banner's top edge can be on this stand.
+ *
+ * Under a roof, a rope's length below the roof's leading edge: that edge is
+ * what the sheet is tied to, and a sheet cannot be hauled higher than its
+ * ties. This was the top row plus nine metres whatever was built there, which
+ * on most grounds is above the roof. With no roof the sheet stands on poles,
+ * and keeps the height it always had.
+ */
+export const HANG_UNDER_ROOF_M = 1.5;
+export function hangCeilingY(frame: StandFrame): number {
+  return (frame.roofEdgeY ?? frame.roofY) - HANG_UNDER_ROOF_M;
+}
+
 export function hangSpan(frame: StandFrame, tier: number): { topY: number; bottomY: number } {
   const t = frame.tiers;
   if (tier < 0 || t.length === 0) {
-    return { topY: frame.roofY - 1.5, bottomY: GROUND_Y };
+    return { topY: hangCeilingY(frame), bottomY: GROUND_Y };
   }
   const i = Math.min(t.length - 1, Math.max(0, tier));
   if (i === 0) {

@@ -56,6 +56,24 @@ export interface StandFrame {
   railY: number;
   /** Where a roof rig would be: above the back of the stand. */
   roofY: number;
+  /**
+   * The underside of the roof's leading edge over this stand, at its lowest:
+   * what a flown banner hangs below. Null where the stand has no roof, and a
+   * flown banner there stands on poles.
+   */
+  roofEdgeY: number | null;
+  /**
+   * Where a rope from a point of this stand is tied: the roof's leading edge
+   * straight behind (or in front of) it, or null where there is no roof over
+   * that part of the stand.
+   *
+   * `alongU` gives the direction (out of the stand there); `x`, `z` the point
+   * the rope leaves from, the stand's front at `alongU` if omitted. With `y`,
+   * the height it leaves from, the answer is also null where a straight rope
+   * from there to the edge would go through the seats: a low sheet under a
+   * roof that only just clears a steep stand cannot be tied to it.
+   */
+  roofTie(alongU: number, x?: number, z?: number, y?: number): { x: number; y: number; z: number } | null;
   /** Any seats at all? A box arena's corners have none. */
   ok: boolean;
   /**
@@ -338,6 +356,8 @@ export function buildSpanFrame(
     // look wrong, which is the correct amount of wrong.
     const flat: StandFrame = {
       stand, widthM: 40, heightM: 16, slopeM: 24, minY: 2, maxY: 18, railY: 2, roofY: 27, ok: false,
+      roofEdgeY: null,
+      roofTie: () => null,
       pointAt: (a, v) => ({ x: (a - 0.5) * 40, y: 2 + clamp01(v) * 16, z: -60, rx: 1, rz: 0, ox: 0, oz: 1 }),
       normalAt: () => ({ nx: 0, ny: 0, nz: 1 }),
       surfaceGrid: () => ({ positions: new Float32Array(0), indices: new Uint32Array(0) }),
@@ -698,8 +718,81 @@ export function buildSpanFrame(
     return Math.max(0.5, rakeBuf[RAKE_SAMPLES >> 1]);
   };
 
+  // The roof over this stand, as it is drawn (SeatMap.roofEdge).
+  const edge = map.roofEdge;
+  const roofTie = (alongU: number, x?: number, z?: number, y?: number): { x: number; y: number; z: number } | null => {
+    if (!edge || !edge.length) return null;
+    const p = pointAt(alongU, 0);
+    const px = x ?? p.x;
+    const pz = z ?? p.z;
+    // Which way is back: square to the stand's front, over a dozen metres of
+    // it. Not away from the middle of the pitch, which near the end of a
+    // straight stand is a diagonal and finds the next stand's roof; and not
+    // from the columns either side, which a gate box in the front rows turns.
+    const du = Math.min(0.5, ROOF_TIE_BASE_M / Math.max(1, widthM));
+    const a0 = pointAt(alongU - du, 0);
+    const a1 = pointAt(alongU + du, 0);
+    let tx = a1.x - a0.x;
+    let tz = a1.z - a0.z;
+    const tl = Math.hypot(tx, tz);
+    if (tl < 1e-6) { tx = p.rx; tz = p.rz; } else { tx /= tl; tz /= tl; }
+    let bx = tz;
+    let bz = -tx;
+    if (bx * p.ox + bz * p.oz > 0) { bx = -bx; bz = -bz; }
+    let best = -1;
+    let score = Infinity;
+    for (let k = 0; k < edge.length; k += 3) {
+      const dx = edge[k] - px;
+      const dz = edge[k + 2] - pz;
+      const side = Math.abs(dx * tx + dz * tz);
+      if (side > ROOF_TIE_SIDE_M) continue;
+      // Metres back into the stand; negative is out over the pitch.
+      const back = dx * bx + dz * bz;
+      if (back < -ROOF_TIE_FRONT_M || back > ROOF_TIE_BACK_M) continue;
+      // The first roof steel met going back from the pitch, and of its points
+      // the one most squarely behind.
+      const s = back + side * 3;
+      if (s < score) { score = s; best = k; }
+    }
+    // A roof lower than the seats in front of it is not one a sheet hangs from.
+    if (best < 0 || edge[best + 1] < minY + ROOF_TIE_MIN_RISE_M) return null;
+    const tie = { x: edge[best], y: edge[best + 1], z: edge[best + 2] };
+    if (y === undefined) return tie;
+    if (tie.y < y + ROPE_MIN_RISE_M) return null;
+    // The seats under the rope: this column's rows, by how far back they are.
+    const backOf = (qx: number, qz: number): number => (qx - p.x) * bx + (qz - p.z) * bz;
+    const tieBack = backOf(tie.x, tie.z);
+    const fromBack = backOf(px, pz);
+    if (tieBack <= fromBack + 0.5) return tie; // straight up, or out over the pitch: nothing under it
+    const V = 40;
+    for (let j = 0; j <= V; j++) {
+      const q = pointAt(alongU, j / V);
+      const d = backOf(q.x, q.z);
+      if (d <= fromBack || d >= tieBack) continue;
+      const ropeY = y + ((tie.y - y) * (d - fromBack)) / (tieBack - fromBack);
+      if (ropeY < q.y + ROPE_CLEAR_M) return null;
+    }
+    return tie;
+  };
+  let roofEdgeY: number | null = null;
+  if (edge && edge.length) {
+    let low = Infinity;
+    let found = 0;
+    const N = 16;
+    for (let i = 0; i <= N; i++) {
+      // The stand's own length: its last few metres either end are the corner,
+      // where the roof found may be the next stand's.
+      const t = roofTie(0.15 + (0.7 * i) / N);
+      if (!t) continue;
+      found++;
+      if (t.y < low) low = t.y;
+    }
+    // Roofed if most of it is: a run that stops short of one end still covers the stand.
+    if (found * 2 > N) roofEdgeY = low;
+  }
+
   const frame: StandFrame = {
-    stand, widthM, heightM, slopeM, minY, maxY, railY, roofY, ok: true,
+    stand, widthM, heightM, slopeM, minY, maxY, railY, roofY, ok: true, roofEdgeY, roofTie,
     pointAt, normalAt, surfaceGrid, blocks, tiers, widthAt, slopeAt,
   };
   // The stand's own rake, on the same convergent measure everything else uses.
@@ -708,6 +801,19 @@ export function buildSpanFrame(
   for (const t of tiers) t.slopeM = slopeAt(0, 1, t.v0, t.v1);
   return frame;
 }
+
+/** A roof edge counts as behind a point if it is no further to the side than this (the edge's points are a metre apart). */
+const ROOF_TIE_SIDE_M = 1.6;
+/** Half the length of stand front a rope's direction is squared to. */
+const ROOF_TIE_BASE_M = 6;
+/** How far out over the pitch, and how far back, a roof edge may be and still be this stand's. The stand opposite is further than either. */
+const ROOF_TIE_FRONT_M = 10;
+const ROOF_TIE_BACK_M = 90;
+/** A leading edge has to be this far above the front row to hang anything from. */
+const ROOF_TIE_MIN_RISE_M = 4;
+/** A rope goes up by at least this much, and passes this far over the seats, or it is not a rope. */
+const ROPE_MIN_RISE_M = 0.5;
+const ROPE_CLEAR_M = 0.6;
 
 /**
  * The part of the perimeter a stand's frame is built over.

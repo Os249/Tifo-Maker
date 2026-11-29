@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { Crane, RoofRun, Skin, StadiumTemplate, StandBuilding, StandGap, StandSide } from '../../core/types';
+import type { Crane, RoofRun, Skin, StadiumTemplate, StandBuilding } from '../../core/types';
 import { curveSampler } from '../../core/venueDetails';
-import { alongOf, gapHalfPlanes, SIDE_U, spanGeometry } from '../../core/standSpans';
+import { alongOf, gapHalfPlanes, spanGeometry } from '../../core/standSpans';
+import { archLift, inAnyGap, sideRange, straightSampler } from '../../core/roofEdge';
 import { subtractGaps } from './stands';
 import { runSync, type Steps } from './steps';
 
@@ -47,52 +48,6 @@ interface Station {
   s: number;
 }
 
-/** The u range of one side between along = from and along = to, on the line at offset r. */
-function sideRange(at: Sampler, side: StandSide, r: number, from: number, to: number): [number, number] {
-  const c = SIDE_U[side];
-  const lo = c - 0.2;
-  const hi = c + 0.2;
-  // Along decreases with u on the north and west sides, increases on the south and east.
-  const alongAt = (u: number): number => {
-    const q = at(u, r);
-    return alongOf(side, q.x, q.z);
-  };
-  const solve = (target: number): number => {
-    let a = lo;
-    let b = hi;
-    const fa = alongAt(a) - target;
-    for (let i = 0; i < 50; i++) {
-      const m = (a + b) / 2;
-      const fm = alongAt(m) - target;
-      if ((fm >= 0) === (fa >= 0)) a = m;
-      else b = m;
-    }
-    return (a + b) / 2;
-  };
-  // Clamp the targets to what the quarter actually spans.
-  const span = [alongAt(lo), alongAt(hi)];
-  const mn = Math.min(...span) + 0.01;
-  const mx = Math.max(...span) - 0.01;
-  const u0 = solve(Math.max(mn, Math.min(mx, from)));
-  const u1 = solve(Math.max(mn, Math.min(mx, to)));
-  return u0 < u1 ? [u0, u1] : [u1, u0];
-}
-
-/**
- * A sampler along one straight side (TierSpec.straight): u runs 0..1 from
- * along = from to along = to, and the offset is out from the plan's side line.
- */
-function straightSampler(template: StadiumTemplate, side: StandSide, from: number, to: number): Sampler {
-  const { a, b } = template.plan;
-  return (u: number, off: number) => {
-    const along = from + (to - from) * u;
-    if (side === 'north') return { x: along, z: b + off, nx: 0, nz: 1 };
-    if (side === 'south') return { x: along, z: -(b + off), nx: 0, nz: -1 };
-    if (side === 'east') return { x: a + off, z: along, nx: 1, nz: 0 };
-    return { x: -(a + off), z: along, nx: -1, nz: 0 };
-  };
-}
-
 /** Stations along a run, `step` metres apart on its back line. */
 function stations(at: Sampler, run: RoofRun, step: number): Station[] {
   let u0 = 0;
@@ -126,24 +81,10 @@ function stations(at: Sampler, run: RoofRun, step: number): Station[] {
     const b = at(u, run.back);
     const fr = at(u, run.front);
     const along = run.side ? alongOf(run.side, b.x, b.z) : 0;
-    let lift = 0;
-    if (run.arch) {
-      // Over the middle of one side: measured along that side, on that side only.
-      const ar = run.arch;
-      const onSide = ar.side === 'north' ? b.z > 0 : ar.side === 'south' ? b.z < 0 : ar.side === 'east' ? b.x > 0 : b.x < 0;
-      const al = alongOf(ar.side, b.x, b.z);
-      const deep = ar.side === 'north' || ar.side === 'south' ? Math.abs(b.z) > Math.abs(b.x) * 0.3 : Math.abs(b.x) > Math.abs(b.z) * 0.3;
-      if (onSide && deep && Math.abs(al) < ar.halfLength) lift = ar.rise * Math.cos((Math.PI / 2) * (al / ar.halfLength)) ** 2;
-    }
+    const lift = archLift(run, b.x, b.z);
     out.push({ u, bx: b.x, bz: b.z, fx: fr.x, fz: fr.z, by: run.backY + lift, fy: run.frontY + lift, along, s: target });
   }
   return out;
-}
-
-/** Is a plan point inside any of these gaps (a ring run's `omit`)? */
-function inAnyGap(template: StadiumTemplate, gaps: StandGap[] | undefined, r: number, x: number, z: number): boolean {
-  if (!gaps?.length) return false;
-  return gaps.some((g) => gapHalfPlanes(g, template.plan, r).every((h) => h[0] * x + h[1] * z + h[2] >= 0));
 }
 
 /** A surface over the stations: rows of points from back (t=0) to front (t=1), with a lift per (station, t). */

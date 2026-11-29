@@ -9,7 +9,6 @@ import { buildBannerRigs, type BannerRigLayer } from './simulator/bannerRig';
 import { spanFrameCache, type StandFrame } from './simulator/standFrame';
 import { bannerShot } from './simulator/bannerCamera';
 import { tifoFootprint, tifoShots } from './simulator/cameras';
-import { standIsRoofed } from './simulator/roof';
 import { emptySeatColours } from './seatColours';
 import { buildChairsSteps, seatFacing, seatStateTexture, KEY_LIGHT_DIR, SEAT_TEX_W, type ChairBuild, type ChairState } from './seatChairs';
 import { SeatUploads, seatRuns } from './seatUploads';
@@ -1245,7 +1244,7 @@ export class Preview3D {
    * The same rig the bowl uses, not a second implementation of one. A banner
    * that only appears once you open Match Day is a banner you design blind.
    */
-  attachBanners(store: BannerStore, template: { roof?: unknown }): void {
+  attachBanners(store: BannerStore, _template?: { roof?: unknown }): void {
     if (this.banners) return;
     this.bannerStore = store;
     const frameFor = this.frameFor;
@@ -1253,12 +1252,6 @@ export class Preview3D {
       store,
       frameFor,
       () => 0,
-      (st, stands, alongU) => {
-        const f = frameFor(st, stands);
-        const covered = standIsRoofed(template as { roof?: never }, st);
-        const q = f.pointAt(alongU, covered ? 0.84 : 1);
-        return { x: q.x, y: covered ? f.roofY : q.y + 1.4, z: q.z, onRoof: covered };
-      },
     );
     this.scene.add(this.banners.object);
     store.onChange(() => this.requestRender());
