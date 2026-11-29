@@ -27,6 +27,26 @@ export function straightPoint(template: StadiumTemplate, side: string, radial: n
   return planStraightPoint(template.plan, side, radial, along);
 }
 
+/**
+ * The straight buildings of a ground as boxes in the world (SeatMap.proud):
+ * a gate box or a tunnel portal stands higher than the seats round it, and
+ * whatever is laid on the stand (a banner) has to go over it, not through it.
+ * Every straight building is listed; the ones behind the stands touch no seat
+ * and change nothing. A ground without any gets no field at all.
+ */
+function proudBoxes(template: StadiumTemplate): { proud?: NonNullable<SeatMap['proud']> } {
+  const list: NonNullable<SeatMap['proud']> = [];
+  for (const b of template.details?.buildings ?? []) {
+    if (!b.straight) continue;
+    const c = b.center ?? 0;
+    const [xa, za] = planStraightPoint(template.plan, b.side, b.front, c - b.halfLength);
+    const [xb, zb] = planStraightPoint(template.plan, b.side, b.front + b.depth, c + b.halfLength);
+    const top = b.y1 + (b.railing ? b.railing.height ?? 1 : 0);
+    list.push({ x0: Math.min(xa, xb), x1: Math.max(xa, xb), z0: Math.min(za, zb), z1: Math.max(za, zb), top });
+  }
+  return list.length ? { proud: list } : {};
+}
+
 /** Perimeter fraction u of the plan-curve point nearest (x, z). */
 function uOnCurve(curve: Curve, template: StadiumTemplate, x: number, z: number): number {
   const { a, b, exponent: p } = template.plan;
@@ -541,6 +561,7 @@ export function generateSeatMap(full: StadiumTemplate): SeatMap {
     neighbors,
     mirrorOf,
     bounds: { minX, minY, maxX, maxY },
+    ...proudBoxes(template),
   };
 }
 

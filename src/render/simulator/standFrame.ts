@@ -295,9 +295,8 @@ export function buildSpanFrame(
   roofRise = 9,
 ): StandFrame {
   const span = Math.max(1, Math.min(4, Math.round(stands)));
-  const width = 0.25 * span;
   const COLS = COLS_PER_STAND * span;
-  const u0 = standU0(stand);
+  const { u0, width } = standWindow(map, stand, span);
   const cols: Column[] = Array.from({ length: COLS }, () => ({ ys: [], xs: [], zs: [] }));
   let minY = Infinity;
   let maxY = -Infinity;
@@ -366,6 +365,16 @@ export function buildSpanFrame(
     while (hi < COLS && cols[hi].ys.length < 2) hi++;
     const src = lo >= 0 ? cols[lo] : hi < COLS ? cols[hi] : null;
     if (src) cols[i] = { xs: src.xs.slice(), ys: src.ys.slice(), zs: src.zs.slice() };
+  }
+
+  // What stands in the seating, higher than the seats: the surface goes over it.
+  if (map.proud && map.proud.length) {
+    const a = cols[0];
+    const b = cols[COLS - 1];
+    const colW = a.xs.length && b.xs.length ? Math.hypot(b.xs[0] - a.xs[0], b.zs[0] - a.zs[0]) / (COLS - 1) : 2;
+    for (let i = 0; i < COLS; i++) {
+      for (const box of map.proud) cols[i] = liftOver(cols[i], box, colW, minY);
+    }
   }
 
   /** Interpolate one column's (x,z) at an elevation. */
@@ -553,7 +562,14 @@ export function buildSpanFrame(
   const gapAt = (b: number): boolean => pop[b] < mean * 0.25;
 
   const blocks: StandBlock[] = [];
-  {
+  // Only on a ground of four separate stands. A stand that runs on round a
+  // corner has the next stand's seats in its window, and the surface there
+  // was never one to lay a banner on: finding its real blocks only offers
+  // places that do not work (the sweep showed it, at Elland Road and Anfield).
+  const grid = separateStands(map) ? alignedBlocks(map, u0, width, span) : null;
+  if (grid) {
+    for (const g of grid) blocks.push({ u0: g.u0, u1: g.u1, centerU: (g.u0 + g.u1) / 2, widthM: g.widthM });
+  } else {
     let start = -1;
     for (let b = 0; b <= BINS; b++) {
       const solid = b < BINS && !gapAt(b);
@@ -591,7 +607,10 @@ export function buildSpanFrame(
   if (blocks.length > 1) {
     const widths = blocks.map((b) => b.widthM).sort((x, y) => x - y);
     const median = widths[widths.length >> 1];
-    const floorM = Math.max(6, median * 0.4);
+    // Counted seat to seat, a block is as narrow as the ground built it (a
+    // dozen seats between two stairways, at Stamford Bridge); only the binned
+    // count needs the absolute floor, against its own noise.
+    const floorM = Math.max(grid ? 3 : 6, median * 0.4);
     const kept = blocks.filter((b) => b.widthM >= floorM);
     if (kept.length > 0) {
       blocks.length = 0;
@@ -688,6 +707,360 @@ export function buildSpanFrame(
   // Each tier's rake, measured the same way.
   for (const t of tiers) t.slopeM = slopeAt(0, 1, t.v0, t.v1);
   return frame;
+}
+
+/**
+ * The part of the perimeter a stand's frame is built over.
+ *
+ * A quarter of it, starting at the stand's corner, on any ground whose
+ * seating runs round its corners: exactly what this file always used.
+ *
+ * A ground of four separate stands is not cut in quarters, though. Its side
+ * stands are longer than its ends, so a quarter of the perimeter gave an end
+ * stand the tails of both side stands as well (their rows, their height,
+ * their gallery) and cut the last few metres off each side stand. Every
+ * banner on such a ground was laid on that mixture. Where the seating stops
+ * at a corner (nothing at all for some metres, in any tier) the stand ends
+ * where its seats end, and the frame is built over exactly that.
+ */
+function standWindow(map: SeatMap, stand: 0 | 1 | 2 | 3, span: number): { u0: number; width: number } {
+  const plain = { u0: standU0(stand), width: 0.25 * span };
+  if (span >= 4) return plain;
+  const e = standEdges(map);
+  const last = (stand + span - 1) % 4;
+  if (e.lo[stand] === null && e.hi[last] === null) return plain;
+  const from = e.lo[stand] ?? standU0(stand);
+  const to = e.hi[last] ?? standU0(((last + 1) % 4) as 0 | 1 | 2 | 3);
+  const width = (to - from + 1) % 1;
+  return width > 0.02 ? { u0: from, width } : plain;
+}
+
+/** Four stands, each ending at a bare corner: no seat of one is in the quarter of another. */
+function separateStands(map: SeatMap): boolean {
+  return standEdges(map).lo[0] !== null;
+}
+
+/** How near a stand's corner the seating has to stop for the stand to end there, as a perimeter fraction. */
+const CORNER_REACH = 0.07;
+/** How much of the perimeter has to be bare for it to be a corner and not a stairway or a tunnel. */
+const CORNER_BARE = 0.0137;
+const EDGE_BINS = 1024;
+const EDGE_CACHE = new WeakMap<SeatMap, { lo: (number | null)[]; hi: (number | null)[] }>();
+
+/** Where each stand's seats start and end, for the stands that stop at a bare corner; null where the seating carries on. */
+function standEdges(map: SeatMap): { lo: (number | null)[]; hi: (number | null)[] } {
+  const hit = EDGE_CACHE.get(map);
+  if (hit) return hit;
+  const pop = new Uint8Array(EDGE_BINS);
+  for (let i = 0; i < map.count; i++) pop[Math.min(EDGE_BINS - 1, Math.floor(map.uv[i * 2] * EDGE_BINS))] = 1;
+  const out = { lo: [null, null, null, null] as (number | null)[], hi: [null, null, null, null] as (number | null)[] };
+  const reach = Math.ceil(CORNER_REACH * EDGE_BINS);
+  for (let s = 0; s < 4; s++) {
+    // The corner where stand s starts and the one before it ends.
+    const q = Math.round(standU0(s as 0 | 1 | 2 | 3) * EDGE_BINS);
+    let best = -1;
+    let bestLen = 0;
+    let b = q - reach;
+    while (b <= q + reach) {
+      if (pop[((b % EDGE_BINS) + EDGE_BINS) % EDGE_BINS]) { b++; continue; }
+      // A bare run: followed out to both its ends, even past the reach.
+      let a0 = b;
+      let a1 = b;
+      while (a0 - 1 > b - EDGE_BINS && !pop[(((a0 - 1) % EDGE_BINS) + EDGE_BINS) % EDGE_BINS]) a0--;
+      while (a1 + 1 < b + EDGE_BINS && !pop[(((a1 + 1) % EDGE_BINS) + EDGE_BINS) % EDGE_BINS]) a1++;
+      if (a1 - a0 + 1 > bestLen) { bestLen = a1 - a0 + 1; best = (a0 + a1 + 1) / 2; }
+      b = a1 + 1;
+    }
+    if (best < 0 || bestLen < CORNER_BARE * EDGE_BINS) continue;
+    // The last seat before the bare run and the first one after it, exactly.
+    const mid = (((best / EDGE_BINS) % 1) + 1) % 1;
+    let below = -Infinity;
+    let above = Infinity;
+    for (let i = 0; i < map.count; i++) {
+      const d = ((map.uv[i * 2] - mid + 1.5) % 1) - 0.5;
+      if (d < 0) { if (d > below) below = d; } else if (d < above) above = d;
+    }
+    if (!isFinite(below) || !isFinite(above)) continue;
+    // Half a seat past the seat's centre, so the end seat is inside its stand.
+    const pad = 0.0005;
+    out.hi[(s + 3) % 4] = (mid + below + pad + 1) % 1;
+    out.lo[s] = (mid + above - pad + 1) % 1;
+  }
+  // All four corners or none. A ground with one open corner is still a bowl
+  // round the other three, and trimming one end of one stand moved every
+  // place along it without making its surface any better.
+  // And four stands that are there: at a three-sided ground (Vallecas) the
+  // "stand" on the open side runs from the last seat of one neighbour round
+  // to the first of the other, most of the way round the ground.
+  const real = (s: number): boolean => {
+    const a = out.lo[s];
+    const b = out.hi[s];
+    if (a === null || b === null) return false;
+    const w = (b - a + 1) % 1;
+    return w > 0.02 && w < 0.25 + 2 * CORNER_REACH;
+  };
+  if (![0, 1, 2, 3].every(real)) {
+    out.lo = [null, null, null, null];
+    out.hi = [null, null, null, null];
+  }
+  EDGE_CACHE.set(map, out);
+  return out;
+}
+
+/**
+ * How high the surface is taken over a box, against the box's top.
+ *
+ * A sheet stands off the surface by the height of the cards held up under it
+ * (1.3 m at the least), measured along the surface's own normal. On the flat
+ * of a roof that is straight up; on the ramp up to the roof it leans, and
+ * gives three fifths of it in height. So the surface is taken to 0.3 m over
+ * the top less that three fifths, and the sheet clears the top everywhere.
+ */
+const PROUD_SUPPORT_M = 1.3;
+const PROUD_CLEAR_M = 0.3;
+const PROUD_LEAN = 0.6;
+/** The steepest the ramp up to a box may be, rise over run: past this the sheet's own stand-off stops lifting it. */
+const PROUD_RAMP = 1.3;
+
+/**
+ * A column of the stand, taken over a structure that stands in it.
+ *
+ * The surface is the seats, and a gate box or a tunnel portal is not a seat:
+ * it stands up out of the terracing, as much as three metres at its front. A
+ * sheet laid on the seats alone is cut by it, the box's roof and railing
+ * coming through the artwork. So where a column runs through such a box the
+ * surface ramps up to its front edge, runs level across its top and meets the
+ * rows behind where they come up to that level: the shape a sheet pulled
+ * over it takes.
+ *
+ * A ramp and not a wall. A banner's rows are spaced by height, so a level
+ * roof falls between two of them and a wall up to it gets every row but the
+ * one that matters: the sheet then runs straight from the foot of the wall to
+ * the seats behind the box, through its roof. Up a ramp the rows are spread
+ * along it and the last of them is at the roof's edge.
+ *
+ * A column that never reaches the box, or a box lower than the cards held up
+ * round it, is left as it was.
+ */
+function liftOver(
+  c: Column,
+  box: { x0: number; x1: number; z0: number; z1: number; top: number },
+  colW: number,
+  floorY: number,
+): Column {
+  const m = c.ys.length;
+  if (m < 2) return c;
+  const level = box.top + PROUD_CLEAR_M - PROUD_SUPPORT_M * PROUD_LEAN;
+  // Which way the column runs back up the stand, and so which way is along it.
+  let dx = c.xs[m - 1] - c.xs[0];
+  let dz = c.zs[m - 1] - c.zs[0];
+  const dl = Math.hypot(dx, dz);
+  if (dl < 1e-6) return c;
+  dx /= dl;
+  dz /= dl;
+  const alongPad = colW * 0.5 + 0.3;
+  const backPad = 0.35;
+  const sideways = Math.abs(dx) < Math.abs(dz);
+  const x0 = box.x0 - (sideways ? alongPad : backPad);
+  const x1 = box.x1 + (sideways ? alongPad : backPad);
+  const z0 = box.z0 - (sideways ? backPad : alongPad);
+  const z1 = box.z1 + (sideways ? backPad : alongPad);
+
+  // The column as a line up the stand: metres back from its first row, and
+  // the height there. The box is the stretch of that line it stands on.
+  let sa = -Infinity;
+  let sb = Infinity;
+  for (const [p, d, lo, hi] of [[c.xs[0], dx, x0, x1], [c.zs[0], dz, z0, z1]] as const) {
+    if (Math.abs(d) < 1e-9) {
+      if (p < lo || p > hi) return c;
+      continue;
+    }
+    const ta = (lo - p) / d;
+    const tb = (hi - p) / d;
+    sa = Math.max(sa, Math.min(ta, tb));
+    sb = Math.min(sb, Math.max(ta, tb));
+  }
+  if (!(sb > sa) || !isFinite(sa) || !isFinite(sb)) return c;
+  const ss = c.xs.map((x, k) => (x - c.xs[0]) * dx + (c.zs[k] - c.zs[0]) * dz);
+  // Only a box that stands in these rows: the line carried on forward crosses
+  // the pitch and meets the boxes of the stand opposite, which are not ours.
+  if (sa > ss[m - 1] - 1 || sb < ss[0] - 1) return c;
+  // The seats' own height along the line; in front of the first row, the
+  // stand's rake carried on down to the level of its lowest seat.
+  const rake = Math.max(0.05, (c.ys[m - 1] - c.ys[0]) / Math.max(0.5, ss[m - 1] - ss[0]));
+  const seatY = (s: number): number => {
+    if (s <= ss[0]) return Math.max(floorY, c.ys[0] - rake * (ss[0] - s));
+    if (s >= ss[m - 1]) return c.ys[m - 1];
+    let k = 1;
+    while (k < m - 1 && ss[k] < s) k++;
+    const t = ss[k] > ss[k - 1] ? (s - ss[k - 1]) / (ss[k] - ss[k - 1]) : 0;
+    return c.ys[k - 1] + (c.ys[k] - c.ys[k - 1]) * t;
+  };
+  if (level <= seatY(sa)) return c;
+  // Something in the seating is lower than the stand it is in. A building
+  // taller than the back row is behind the stand or over it (a VIP block, a
+  // media tower), and nothing is laid over that.
+  if (box.top > c.ys[m - 1] + 1.5) return c;
+
+  // Where the ramp leaves the seats: far enough in front of the box to be no
+  // steeper than PROUD_RAMP. Walked forward a little at a time, because the
+  // ground it starts from is itself a slope, and then a level floor.
+  let sr = sa;
+  for (let k = 0; k < 400; k++) {
+    sr -= 0.05;
+    if ((level - seatY(sr)) / (sa - sr) <= PROUD_RAMP) break;
+  }
+  // Where the rows behind come up to the roof's level again.
+  let sc = sb;
+  if (seatY(sb) > level) {
+    sc = sa;
+    while (sc < sb && seatY(sc) < level) sc += 0.05;
+  } else {
+    while (sc < ss[m - 1] && seatY(sc) < level) sc += 0.05;
+  }
+
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const zs: number[] = [];
+  const at = (s: number, y: number): void => {
+    xs.push(c.xs[0] + dx * s);
+    ys.push(y);
+    zs.push(c.zs[0] + dz * s);
+  };
+  for (let k = 0; k < m && ss[k] < sr; k++) { xs.push(c.xs[k]); ys.push(c.ys[k]); zs.push(c.zs[k]); }
+  at(sr, seatY(sr));
+  at(sa, level);
+  // A hair of a rise across the roof, so its far edge is the higher of the two and the column still only climbs.
+  at(sc, level + 0.001);
+  for (let k = 0; k < m; k++) {
+    if (ss[k] <= sc) continue;
+    xs.push(c.xs[k]);
+    ys.push(Math.max(c.ys[k], level + 0.002));
+    zs.push(c.zs[k]);
+  }
+  return { xs, ys, zs };
+}
+
+/**
+ * The blocks of a stand whose seats stand in line, row behind row.
+ *
+ * Counting seats in bins finds the stairways of a curved stand, where every
+ * row's seats fall somewhere a little different. It cannot find them on a
+ * straight stand: there every row puts its seats at the very same places, so
+ * a bin narrower than a seat is simply empty wherever it falls between two of
+ * them, in every row at once. Al-Zawraa's side stand (seats 0.36 m apart,
+ * bins 0.30 m) read as dozens of "blocks" a metre and a half wide with a
+ * stairway every sixth bin, and banners were sized and placed on those.
+ *
+ * So a straight stand is read seat to seat instead. Two seats of a row next
+ * to each other have seating between them; two with a stairway between them
+ * are further apart than the row's seats are, and have not. A place across
+ * the stand that most of its rows leave bare is a stairway, and a block is
+ * what lies between two.
+ *
+ * Returns null for any stand whose seats do not line up, which is every
+ * curved one: those keep the count they always had.
+ */
+function alignedBlocks(map: SeatMap, u0: number, width: number, span: number): { u0: number; u1: number; widthM: number }[] | null {
+  const rows = new Map<number, number[]>();
+  const sus: number[] = [];
+  let n = 0;
+  for (let i = 0; i < map.count; i++) {
+    const su = (((map.uv[i * 2] - u0 + 1) % 1) / width);
+    if (su < 0 || su >= 1) continue;
+    const key = map.tierOf[i] * 65536 + map.rowOf[i];
+    let r = rows.get(key);
+    if (!r) { r = []; rows.set(key, r); }
+    r.push(sus.length);
+    sus.push(su, map.pos3[i * 3], map.pos3[i * 3 + 2]);
+    n++;
+  }
+  if (n < 64) return null;
+  for (const r of rows.values()) r.sort((p, q) => sus[p] - sus[q]);
+
+  // Do the seats stand in line? Take each row against the row behind it: on
+  // a straight stand nearly every seat has one directly behind, and on a
+  // curved one only the few that happen to.
+  let behind = 0;
+  let asked = 0;
+  for (const [key, r] of rows) {
+    const next = rows.get(key + 1);
+    if (!next || r.length < 3 || next.length < 3) continue;
+    const step = (sus[r[r.length - 1]] - sus[r[0]]) / (r.length - 1);
+    let j = 0;
+    for (let k = 0; k < r.length; k++) {
+      const su = sus[r[k]];
+      while (j + 1 < next.length && Math.abs(sus[next[j + 1]] - su) <= Math.abs(sus[next[j]] - su)) j++;
+      if (Math.abs(sus[next[j]] - su) < step * 0.12) behind++;
+      asked++;
+    }
+  }
+  if (asked < 32 || behind < asked * 0.6) return null;
+
+  const FINE = 4096 * span;
+  const read = (): { u0: number; u1: number; widthM: number }[] | null => {
+    const cover = new Float32Array(FINE + 1);
+    const steps: number[] = [];
+    const pitches: number[] = [];
+    for (const r of rows.values()) {
+      if (r.length < 2) continue;
+      // In metres, seat to seat: a seat's place round the perimeter is only as
+      // fine as the plan curve it was read off, and two seats can share one.
+      const gaps: number[] = [];
+      for (let k = 1; k < r.length; k++) gaps.push(Math.hypot(sus[r[k] + 1] - sus[r[k - 1] + 1], sus[r[k] + 2] - sus[r[k - 1] + 2]));
+      const sorted = gaps.slice().sort((p, q) => p - q);
+      const step = sorted[sorted.length >> 1];
+      if (!(step > 0)) continue;
+      pitches.push(step);
+      // The same step across the window: taken between seats that are neighbours.
+      const near: number[] = [];
+      for (let k = 1; k < r.length; k++) if (gaps[k - 1] <= step * 1.7) near.push(sus[r[k]] - sus[r[k - 1]]);
+      near.sort((p, q) => p - q);
+      if (near.length) steps.push(near[near.length >> 1]);
+      for (let k = 1; k < r.length; k++) {
+        if (gaps[k - 1] > step * 1.7) continue;
+        cover[Math.floor(sus[r[k - 1]] * FINE)] += 1;
+        cover[Math.floor(sus[r[k]] * FINE) + 1] -= 1;
+      }
+    }
+    if (steps.length === 0) return null;
+    steps.sort((p, q) => p - q);
+    pitches.sort((p, q) => p - q);
+    const half = steps[steps.length >> 1] / 2;
+    // Metres for each step across the window: a block's width is its seats.
+    const metres = half > 0 ? pitches[pitches.length >> 1] / (half * 2) : 0;
+    let run = 0;
+    let sum = 0;
+    let filled = 0;
+    const depth = new Float32Array(FINE);
+    for (let b = 0; b < FINE; b++) {
+      run += cover[b];
+      depth[b] = run;
+      if (run > 0) { sum += run; filled++; }
+    }
+    if (filled === 0) return null;
+    const floor = (sum / filled) * 0.25;
+    const out: { u0: number; u1: number; widthM: number }[] = [];
+    let start = -1;
+    for (let b = 0; b <= FINE; b++) {
+      const solid = b < FINE && depth[b] >= floor;
+      if (solid && start < 0) start = b;
+      if (!solid && start >= 0) {
+        // From the middle of the first seat to the middle of the last, and half a seat more each side.
+        const a0 = clamp01(start / FINE - half);
+        const a1 = clamp01(b / FINE + half);
+        if (a1 - a0 > 0.012) out.push({ u0: a0, u1: a1, widthM: (a1 - a0) * metres });
+        start = -1;
+      }
+    }
+    return out.length ? out : null;
+  };
+
+  // One block or none means no stairway runs the whole height of the stand
+  // (its tiers have theirs in different places, as at the Kingdom Arena):
+  // nothing is learnt here, and the stand keeps the count it always had.
+  const all = read();
+  return all && all.length > 1 ? all : null;
 }
 
 /**

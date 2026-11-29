@@ -974,6 +974,8 @@ export interface SeatMap {
   mirrorOf: Int32Array;
   /** Editor-space bounds for camera fitting. */
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  /** Structures standing in the seating, higher than the seats round them: gate boxes, a tunnel portal. World metres; `top` includes any railing. Not seat geometry: nothing indexes into it. */
+  proud?: { x0: number; x1: number; z0: number; z1: number; top: number }[];
 }
 
 /** A complete design: one byte per seat. 60k seats = 60 KB raw, ~2–8 KB gzipped. */

@@ -1576,6 +1576,74 @@ import { buildStadium as siBuild } from '../src/core/stadiumFit';
     console.log(`banners: ${fascias} fascia gaps shape their sheet, ${thin} too-thin tiers fall back to the whole stand`);
   }
 
+  // 9b-ii. A ground of four separate straight stands (Al-Zawraa). A banner
+  // there was sized on blocks that did not exist (two slivers at the ends of
+  // a 100 m stand, or forty a metre and a half wide), an end stand's frame
+  // was the end plus the tails of both side stands, and every gate box and
+  // the tunnel portal came up through the sheet. The stand is its own seats,
+  // its blocks are the 43-seat fields between its stairways, and the surface
+  // goes over whatever stands in it.
+  {
+    const { generateSeatMap } = await import('../src/core/seatmap');
+    const { templateById } = await import('../src/core/stadiumCatalog');
+    const { buildSpanFrame } = await import('../src/render/simulator/standFrame');
+    const { resolveSlot, slotsOf } = await import('../src/render/simulator/bannerSlot');
+    const { buildSurface, SURF_VERTS, SURF_COLS, SURF_ROWS } = await import('../src/render/simulator/bannerSurface');
+    const map = generateSeatMap(templateById('al-zawraa-15k')!);
+    const mesh = new Float32Array(SURF_VERTS * 3);
+    let laid = 0;
+    const want = [5, 7, 5, 7];
+    for (const stand of [0, 1, 2, 3] as const) {
+      const f = buildSpanFrame(map, stand, 1);
+      if (f.blocks.length !== want[stand]) throw new Error(`al-zawraa/${stand}: ${f.blocks.length} blocks, the stand has ${want[stand]}`);
+      const inner = f.blocks.slice(1, -1);
+      for (const b of inner) if (Math.abs(b.widthM - 43 * 0.3615) > 0.4) throw new Error(`al-zawraa/${stand}: a ${b.widthM.toFixed(1)} m block, 43 seats are 15.5 m`);
+      // The stand's own seats only: an end is 15 rows on a 3.4 m wall, one tier.
+      if (stand % 2 === 0 && (f.tiers.length !== 1 || f.tiers[0].rows !== 15 || Math.abs(f.minY - 3.4) > 0.01)) {
+        throw new Error(`al-zawraa/${stand}: the end stand's frame holds seats that are not its own`);
+      }
+      // Its two ends are its two ends, not a piece of the next stand.
+      const a = f.pointAt(0, 0);
+      const z = f.pointAt(1, 0);
+      const len = Math.hypot(z.x - a.x, z.z - a.z);
+      const real = stand % 2 === 0 ? 70.8 : 103.4;
+      if (Math.abs(len - real) > 2.5) throw new Error(`al-zawraa/${stand}: ${len.toFixed(1)} m end to end, the stand is ${real} m`);
+      // Over every box standing in it. The sheet itself, as it is drawn, in
+      // every place it can be put and with nobody under it: each of its
+      // faces, sampled across, against each box's top.
+      for (const slot of slotsOf(f, stand)) {
+        for (const aspect of [0.5, 0.15]) {
+          const doc = { ...newBanner('stand'), slot, aspect };
+          buildSurface(doc, resolveSlot(doc, f), { frame: f, crowdFill: 0, wind: 0, progress: 1 }, 0, mesh);
+          laid++;
+          for (let j = 0; j < SURF_ROWS - 1; j++) {
+            for (let i = 0; i < SURF_COLS - 1; i++) {
+              const k = [(j * SURF_COLS + i) * 3, (j * SURF_COLS + i + 1) * 3, ((j + 1) * SURF_COLS + i) * 3, ((j + 1) * SURF_COLS + i + 1) * 3];
+              for (let q = 0; q < 9; q++) {
+                const fa = (q % 3) / 2;
+                const fb = Math.floor(q / 3) / 2;
+                const w = [(1 - fa) * (1 - fb), fa * (1 - fb), (1 - fa) * fb, fa * fb];
+                let x = 0;
+                let y = 0;
+                let z = 0;
+                for (let c = 0; c < 4; c++) { x += mesh[k[c]] * w[c]; y += mesh[k[c] + 1] * w[c]; z += mesh[k[c] + 2] * w[c]; }
+                for (const box of map.proud ?? []) {
+                  if (x < box.x0 || x > box.x1 || z < box.z0 || z > box.z1 || y >= box.top) continue;
+                  throw new Error(`al-zawraa/${stand}: a banner over blocks ${slot.blockFrom}+${slot.blockSpan} is ${(box.top - y).toFixed(2)} m inside the box at (${box.x0.toFixed(1)}, ${box.z0.toFixed(1)})`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!map.proud || map.proud.length < 20) throw new Error('al-zawraa: the gate boxes and the portal are not on the seat map');
+    // And a ground whose seating runs round its corners is cut in quarters, as ever.
+    const bowl = generateSeatMap(ROOF_CATALOG[0].template);
+    if (bowl.proud) throw new Error('a ground without straight buildings carries no boxes');
+    console.log(`banners: Al-Zawraa has its real blocks (5, 7, 5, 7), each stand its own seats, and ${laid} sheets clear every gate box and the portal`);
+  }
+
   // 9c. Everything on a banner can be picked up, copied, reordered and taken
   // off again — none of which the Banner view could do: the only way to be rid
   // of a word in the wrong place was to clear the whole banner.
