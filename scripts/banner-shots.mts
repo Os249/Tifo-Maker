@@ -56,6 +56,10 @@ interface Spec {
    * as about the motion.
    */
   pair?: boolean;
+  /** Look from the side and above (1 from one end, -1 from the other), to see what the sheet hangs from. */
+  side?: 1 | -1;
+  /** How many of its corners stand on poles: checked against the rig's own count. */
+  poles?: number;
 }
 
 /**
@@ -137,12 +141,23 @@ const SHOTS: Spec[] = [
   { name: 'zawraa-corner-block', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: 6, span: 1, tier: -1, label: 'Z' },
   { name: 'zawraa-hanging', ground: 'al-zawraa-15k', kind: 'hanging', stand: 1, from: -1, span: 2, tier: -1, label: 'ZAWRAA' },
   { name: 'zawraa-sign', ground: 'al-zawraa-15k', kind: 'sign', stand: 0, from: -1, span: 1, tier: 0, row: 6, at: -1, lengthM: 14, label: 'AL ZAWRAA' },
+  // What a flown banner hangs from: the roof's own leading edge, or poles.
+  // The ropes were tied nine metres over the top row whatever was built
+  // there, which at Al-Zawraa is above the roof.
+  { name: 'rig-zawraa-end', ground: 'al-zawraa-15k', kind: 'hanging', stand: 0, from: 2, span: 1, tier: -1, aspect: 0.6, side: 1, poles: 0, label: 'ZAWRAA' },
+  { name: 'rig-zawraa-end-wide', ground: 'al-zawraa-15k', kind: 'hanging', stand: 2, from: 1, span: 3, tier: -1, side: -1, poles: 0, label: 'ULTRAS' },
+  { name: 'rig-zawraa-north', ground: 'al-zawraa-15k', kind: 'hanging', stand: 1, from: 2, span: 2, tier: -1, side: 1, poles: 0, label: 'NAWARIS' },
+  { name: 'rig-zawraa-main', ground: 'al-zawraa-15k', kind: 'hanging', stand: 3, from: 3, span: 1, tier: -1, aspect: 1, side: -1, poles: 0, label: 'Z' },
+  { name: 'rig-bowl', ground: 'generic-bowl-60k', kind: 'hanging', stand: 1, from: -1, span: 2, tier: -1, side: 1, poles: 0, label: 'ALWAYS' },
+  { name: 'rig-bowl-fascia', ground: 'generic-bowl-60k', kind: 'hanging', stand: 0, from: -1, span: 3, tier: 1, side: -1, poles: 0, label: 'ALWAYS' },
+  { name: 'rig-open-stand', ground: 'abha-stadium-20k-rb', kind: 'hanging', stand: 1, from: -1, span: 2, tier: -1, side: 1, poles: 2, label: 'ABHA' },
+  { name: 'rig-front-roof', ground: 'san-mames-53k', kind: 'hanging', stand: 1, from: -1, span: 2, tier: -1, side: 1, poles: 0, label: 'ATHLETIC' },
   { name: 'zawraa-sign-fence', ground: 'al-zawraa-15k', kind: 'sign', stand: 1, from: -1, span: 1, tier: 0, row: -1, at: 3, lengthM: 10, label: 'NAWARIS' },
 ];
 
 interface Shot {
   png: string;
-  census: { banners: number; ropes: number; bars: number; particles: number };
+  census: { banners: number; ropes: number; bars: number; poles: number; particles: number };
   penetration: number;
   bounds: { min: [number, number, number]; max: [number, number, number] } | null;
   focused: boolean;
@@ -192,6 +207,7 @@ for (const s of wanted) {
   // what I think it is, which is the only interesting failure left.
   if (r.penetration > 0.001) flags.push(`IN-STAND ${r.penetration.toFixed(3)} m`);
   if (!r.focused) flags.push('NO-FOCUS');
+  if (s.poles !== undefined && r.census.poles !== s.poles) flags.push(`POLES ${r.census.poles}, wanted ${s.poles}`);
   if (!b) flags.push('NO-BOUNDS');
   // A sign is a metre tall, and a third of the way up less than half that.
   else if (b.max[1] - b.min[1] < (s.kind === 'sign' ? 0.3 : 1)) flags.push('FLAT');

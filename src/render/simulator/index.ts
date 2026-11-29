@@ -33,7 +33,6 @@ import { drumCallBeat, drumCallPlan, type DrumCallOpts, type DrumCallPlan } from
 import { buildAssetLayer, type AssetLayer } from './assetLayer';
 import { buildBannerRigs, type BannerRigLayer } from './bannerRig';
 import { onBannerImageReady } from '../bannerRender';
-import { standIsRoofed } from './roof';
 import { buildPlacement, type PlacementHelper } from './bannerPlace';
 import { maxUsefulSpan, hangableTiers, signPlaceNear, signRowNear, signRows, signPlaces, signFenceOk, signUsableRows } from './bannerSlot';
 import { bannerShot } from './bannerCamera';
@@ -531,18 +530,6 @@ export class MatchDaySimulator {
         // Live, not captured: a banner that was resting on a full kop has to
         // come down onto the seats when the user empties the stand.
         () => this.crowdFill,
-        // Where a flown banner's ropes are tied. Only the simulator knows
-        // whether this ground has a roof over that stand, and a rope to a
-        // roof that is not there is two threads ending in mid-air.
-        (st, stands, alongU) => {
-          const f = place.frameFor(st, stands);
-          const covered = standIsRoofed(this.template, st);
-          // A cantilever reaches in over the top tier, so its leading edge is
-          // short of the back of the bowl — which is what makes the rope lean
-          // back instead of running straight up past the seats.
-          const p = f.pointAt(alongU, covered ? 0.84 : 1);
-          return { x: p.x, y: covered ? f.roofY : p.y + 1.4, z: p.z, onRoof: covered };
-        },
       );
       this.scene.add(this.bannerRigs.object);
       this.bindBannerPointer();

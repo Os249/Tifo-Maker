@@ -1,4 +1,5 @@
 import type { SeatMap, StadiumTemplate } from './types';
+import { roofEdgePoints } from './roofEdge';
 import { inLane, laneLines } from './venueDetails';
 import { inGap, inStands, insideRim, sideAt } from './standSpans';
 import { CURVE_SAMPLES, buildOffsetCurve, offsetLength, pointAt, pointOnOffset, samplePlanCurve, straightPoint as planStraightPoint, type Curve } from './planCurve';
@@ -45,6 +46,12 @@ function proudBoxes(template: StadiumTemplate): { proud?: NonNullable<SeatMap['p
     list.push({ x0: Math.min(xa, xb), x1: Math.max(xa, xb), z0: Math.min(za, zb), z1: Math.max(za, zb), top });
   }
   return list.length ? { proud: list } : {};
+}
+
+/** The roofs' leading edges (SeatMap.roofEdge); no field at all on a ground without a roof. */
+function roofEdgeOf(template: StadiumTemplate): { roofEdge?: Float32Array } {
+  const pts = roofEdgePoints(template);
+  return pts.length ? { roofEdge: pts } : {};
 }
 
 /** Perimeter fraction u of the plan-curve point nearest (x, z). */
@@ -562,6 +569,7 @@ export function generateSeatMap(full: StadiumTemplate): SeatMap {
     mirrorOf,
     bounds: { minX, minY, maxX, maxY },
     ...proudBoxes(template),
+    ...roofEdgeOf(template),
   };
 }
 

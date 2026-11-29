@@ -3,7 +3,7 @@ import type { BannerDoc, BannerStore, StandIndex } from '../../core/banner';
 import { revealEase, isOpaqueSheet, aspectOf, revealSeconds } from '../../core/banner';
 import { bannerToCanvas, onBannerImageReady } from '../bannerRender';
 import type { StandFrame } from './standFrame';
-import { resolveSlot, type ResolvedSlot } from './bannerSlot';
+import { resolveSlot, hangAnchorY, type ResolvedSlot } from './bannerSlot';
 import {
   restSurface, waveSurface, newSurfaceRest, buildNormals, surfaceIndices, surfaceUVs, columnsU,
   SURF_COLS, SURF_ROWS, SURF_VERTS, type SurfaceRest,
@@ -71,6 +71,10 @@ export interface BannerRigLayer {
 
 const ROPE_COLOR = 0xd8d2c4;
 const BAR_COLOR = 0x2b2f36;
+const POLE_COLOR = 0xa9afb7;
+/** A pole stands this far above the corner it holds, and this far outside it. */
+const POLE_OVER_M = 0.35;
+const POLE_ASIDE_M = 0.18;
 /** Fabric thickness above the concrete: what "inside the stand" means. */
 const SOLID_CLEARANCE = 0.03;
 
@@ -114,10 +118,12 @@ interface Rig {
   restWind: number;
   restKind: BannerDoc['kind'] | null;
   restBar: boolean;
-  /** Where the ropes are tied, worked out with the rest. */
-  ties: [RigPoint, RigPoint] | null;
+  /** Where the ropes are tied, worked out with the rest; null for a corner held by a pole. */
+  ties: [RigPoint | null, RigPoint | null] | null;
   texKey: string;
   ropes: THREE.Mesh[];
+  /** One a top corner, shown where that corner has no roof to be tied to. */
+  poles: THREE.Mesh[];
   bar: THREE.Mesh | null;
   outline: THREE.LineSegments;
   /** Reveal progress 0..1, how long it takes, and when it started. */
@@ -169,25 +175,14 @@ function glowFor(doc: BannerDoc): number {
   return 0.58 * (1 - 0.55 * luma);
 }
 
-/** Where a flown banner's ropes are tied: the roof steel, or the back rail. */
-export interface RigPoint { x: number; y: number; z: number; onRoof: boolean }
+/** Where one of a flown banner's ropes is tied: the roof's leading edge. */
+export interface RigPoint { x: number; y: number; z: number }
 
 export function buildBannerRigs(
   bannerStore: BannerStore,
   frameFor: (stand: StandIndex, stands?: number) => StandFrame,
   /** Crowd fill 0..1, live: a banner over a full block rests on people. */
   crowdFill: () => number = () => 0,
-  /**
-   * Where the ropes go, asked of the simulator because only it knows whether
-   * this ground has a roof over that stand.
-   *
-   * The ropes used to run straight up in world Y from the sheet's corners to
-   * the roof's HEIGHT at the sheet's own position — a line to a point in
-   * empty air, which from most angles crossed the terracing and read as two
-   * stray threads over the seats. Real rigging leans back to something: the
-   * leading edge of the roof, or the rail at the back of the stand.
-   */
-  rigPointFor: ((stand: StandIndex, stands: number, alongU: number) => RigPoint) | null = null,
 ): BannerRigLayer {
   const root = new THREE.Group();
   root.name = 'banners';
@@ -327,14 +322,26 @@ export function buildBannerRigs(
     // are thin cylinders: they catch the floodlights, they get thinner with
     // distance like everything else, and they can be seen to ARRIVE
     // somewhere.
+    //
+    // And a pole for each corner, shown where there is no roof to tie that
+    // corner to. A rope has to end on something: on an open stand it used to
+    // end at the back rail, lower than the sheet it was meant to hold up.
     const ropes: THREE.Mesh[] = [];
+    const poles: THREE.Mesh[] = [];
     if (doc.kind === 'hanging') {
       const ropeMat = new THREE.MeshStandardMaterial({ color: ROPE_COLOR, roughness: 0.9, metalness: 0 });
+      const poleMat = new THREE.MeshStandardMaterial({ color: POLE_COLOR, roughness: 0.6, metalness: 0.4 });
       for (let i = 0; i < 2; i++) {
         const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 5), ropeMat);
         m.frustumCulled = false;
+        m.visible = false;
         ropes.push(m);
         group.add(m);
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 1, 10), poleMat);
+        p.frustumCulled = false;
+        p.visible = false;
+        poles.push(p);
+        group.add(p);
       }
     }
     let bar: THREE.Mesh | null = null;
@@ -353,7 +360,7 @@ export function buildBannerRigs(
       slot, frame, group, mesh, geo, mat, pos, nrm,
       rest: newSurfaceRest(), restSlot: null, restFrame: null, restCrowd: NaN, restProgress: NaN,
       restWind: NaN, restKind: null, restBar: false, ties: null,
-      texKey: textureKey(doc), ropes, bar, outline,
+      texKey: textureKey(doc), ropes, poles, bar, outline,
       prog: 1, playing: false, t0: 0, durationS: revealSeconds(doc, slot.size),
     };
     writeGeometry(rig);
@@ -393,27 +400,50 @@ export function buildBannerRigs(
     m.quaternion.setFromUnitVectors(UP, vC.copy(b).sub(a).normalize());
   }
 
-  /** Where a rope from the sheet's top corner `alongU` is tied. */
-  function tieFor(rig: Rig, alongU: number): RigPoint {
-    if (rigPointFor) return rigPointFor(rig.slot.stand, rig.doc.slot.stands, alongU);
-    const p = rig.frame.pointAt(alongU, 1);
-    return { x: p.x, y: p.y + 1.2, z: p.z, onRoof: false };
-  }
-
   function updateHardware(rig: Rig): void {
     if (rig.ropes.length) {
-      // From the sheet's top corners BACK AND UP to what they are tied to.
-      // The tie points only move with the rest shape, so they are asked for
-      // once with it rather than every frame.
+      // From the sheet's top corners BACK AND UP to the front of the roof, the
+      // edge that is really there (StandFrame.roofTie). They were tied to a
+      // height guessed from the top row, which on most grounds is above the
+      // roof: two ropes through the ceiling, or ending in the air.
+      //
+      // The ties only move with the rest shape, so they are asked for once
+      // with it rather than every frame. The corners do not wave, so where
+      // they are now is where they stay.
+      //
+      // Asked for the height the corners END at, whatever the reveal has done
+      // so far: what holds a corner does not change while it is hauled up.
+      const topY = hangAnchorY(rig.frame, rig.slot);
       if (!rig.ties) {
-        const spanU = rig.slot.u1 - rig.slot.u0;
-        rig.ties = [tieFor(rig, rig.slot.u0 + 0.04 * spanU), tieFor(rig, rig.slot.u0 + 0.96 * spanU)];
+        const ties: [RigPoint | null, RigPoint | null] = [null, null];
+        for (let i = 0; i < 2; i++) {
+          vert(rig, i === 0 ? 0 : SURF_COLS - 1, 0, vA);
+          ties[i] = rig.frame.roofTie(i === 0 ? rig.slot.u0 : rig.slot.u1, vA.x, vA.z, topY);
+        }
+        rig.ties = ties;
       }
+      vert(rig, 0, 0, vA);
+      vert(rig, SURF_COLS - 1, 0, vB);
+      const ax = vB.x - vA.x;
+      const az = vB.z - vA.z;
+      const al = Math.hypot(ax, az) || 1;
       for (let i = 0; i < 2; i++) {
         vert(rig, i === 0 ? 0 : SURF_COLS - 1, 0, vA);
         const tie = rig.ties[i];
-        vB.set(tie.x, tie.y, tie.z);
-        aimRope(rig.ropes[i], vA, vB);
+        const pole = rig.poles[i];
+        if (tie) {
+          pole.visible = false;
+          vB.set(tie.x, tie.y, tie.z);
+          aimRope(rig.ropes[i], vA, vB);
+          continue;
+        }
+        // No roof behind this corner: it is held by a pole standing on the ground.
+        rig.ropes[i].visible = false;
+        const out = (i === 0 ? -1 : 1) * POLE_ASIDE_M;
+        const h = Math.max(1, topY + POLE_OVER_M);
+        pole.visible = true;
+        pole.position.set(vA.x + (ax / al) * out, h / 2, vA.z + (az / al) * out);
+        pole.scale.set(1, h, 1);
       }
     }
     if (rig.bar) {
@@ -458,7 +488,7 @@ export function buildBannerRigs(
     r.mat.dispose();
     (r.outline.geometry as THREE.BufferGeometry).dispose();
     (r.outline.material as THREE.Material).dispose();
-    for (const m of r.ropes) {
+    for (const m of [...r.ropes, ...r.poles]) {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     }
@@ -615,11 +645,13 @@ export function buildBannerRigs(
     census() {
       let ropes = 0;
       let bars = 0;
+      let poles = 0;
       for (const r of rigs.values()) {
         if (r.ropes.length) ropes++;
         if (r.bar) bars++;
+        for (const p of r.poles) if (p.visible) poles++;
       }
-      return { banners: rigs.size, ropes, nets: 0, bars, poles: 0, particles: rigs.size * SURF_VERTS };
+      return { banners: rigs.size, ropes, nets: 0, bars, poles, particles: rigs.size * SURF_VERTS };
     },
     worstPenetration() {
       let worst = 0;

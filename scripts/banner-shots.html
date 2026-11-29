@@ -94,6 +94,19 @@
     window.__lastFocus = null;
     sim.setBannerProgress(id, spec.progress ?? 1);
     const focused = sim.focusBanner(id, spec.elevationDeg);
+    // From the side and above, where the rigging can be seen: what a rope is
+    // tied to is hidden behind the sheet from straight in front.
+    if (spec.side) {
+      const b = sim.bannerBounds(id);
+      const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+      const r = Math.hypot(c[0], c[2]) || 1;
+      const n = [-c[0] / r, -c[2] / r];
+      const t = [-n[1] * spec.side, n[0] * spec.side];
+      const d = Math.max(26, 1.1 * Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]));
+      sim.camera.position.set(c[0] + n[0] * d * 0.75 + t[0] * d * 0.8, c[1] + d * 0.45, c[2] + n[1] * d * 0.75 + t[1] * d * 0.8);
+      sim.controls.target.set(c[0], c[1] + 2, c[2]);
+      sim.controls.update();
+    }
 
     sim.start();
     await new Promise((r) => setTimeout(r, 420));

@@ -939,6 +939,27 @@ import { buildStadium as siBuild } from '../src/core/stadiumFit';
   }
   console.log(`crowd sound: ${buses.length} faders, and confetti/pyro/floodlights all make a noise`);
 
+  // The sound pass of November 2026 (measured by scripts/sound-audit.mjs
+  // --check; these hold the source to what it measured).
+  {
+    const drumSrc = roofRead('src/render/drumTrack.ts', 'utf8');
+    const previewGain = Number(/export const PREVIEW_DRUM_GAIN = ([\d.]+);/.exec(drumSrc)?.[1] ?? 1);
+    const fadesIn = /bedGain\.gain\.value = 0;/.test(atmoSrc) && /breathe\(true\)/.test(atmoSrc) && /first \? BED_FADE_IN : secs \/ 3/.test(atmoSrc);
+    const fadesOut = /ramp\(master\.gain, 0, FADE_OUT \/ 4\)/.test(atmoSrc) && /offTimer = window\.setTimeout\(stop, FADE_OUT \* 1000 \+ 30\)/.test(atmoSrc);
+    const seam = /function looped\(/.test(atmoSrc) && !/function loopSeam\(/.test(atmoSrc) && /const NOISE_SECONDS = 1[0-9];/.test(atmoSrc);
+    const rain = /fadeWeatherOut\(\);/.test(atmoSrc) && /arrive\(RAIN_GAIN \* weatherStrength\)/.test(atmoSrc);
+    const hands = /lp\.frequency\.value = APPLAUSE_CEILING;/.test(atmoSrc);
+    const softStop = /group\.gain\.linearRampToValueAtTime\(0, t \+ 0\.025\)/.test(drumSrc);
+    if (!fadesIn || !fadesOut) throw new Error('the crowd must fade in when the sound starts and fade out when it is switched off or the tab is hidden');
+    if (!seam) throw new Error('the noise loops must be long and folded into their own run-on (looped), not the old 4 s loopSeam');
+    if (!rain) throw new Error('rain must fade in and out, at RAIN_GAIN (under the crowd)');
+    if (!hands) throw new Error('applause must keep its ceiling: without it most of it is hiss above 5 kHz');
+    if (!(previewGain <= 0.35) || !softStop) throw new Error('the editor\'s drum preview must leave headroom (PREVIEW_DRUM_GAIN) and fade a ringing hit rather than cut it');
+    // The audition page's candidates are for choosing between, not for shipping.
+    if (/sound-auditions/.test(atmoSrc) || /sound-auditions/.test(simSrc2) || /sound-auditions/.test(drumSrc)) throw new Error('the audition options must not be imported by the site');
+    console.log(`crowd sound: fades in and out, 11 s loops with a true seam, rain under the crowd, editor drum at ${previewGain}`);
+  }
+
   // The roar is a choreography cue, not a setting: it has to land on the
   // finished tifo. A roar at the start of the reveal is a crowd cheering at
   // nothing.
@@ -1642,6 +1663,117 @@ import { buildStadium as siBuild } from '../src/core/stadiumFit';
     const bowl = generateSeatMap(ROOF_CATALOG[0].template);
     if (bowl.proud) throw new Error('a ground without straight buildings carries no boxes');
     console.log(`banners: Al-Zawraa has its real blocks (5, 7, 5, 7), each stand its own seats, and ${laid} sheets clear every gate box and the portal`);
+  }
+
+  // 9b-iii. What a flown banner hangs from. Its ropes were tied to a height
+  // guessed from the top row (nine metres over it), which on most grounds is
+  // above the roof: ropes through the ceiling at Al-Zawraa, or ending in the
+  // air. They are tied to the roof's leading edge as it is drawn, the sheet's
+  // top stays under that edge, and a corner with no roof behind it (or with
+  // seats in the rope's way) stands on a pole.
+  {
+    const { generateSeatMap } = await import('../src/core/seatmap');
+    const { templateById } = await import('../src/core/stadiumCatalog');
+    const { buildSpanFrame } = await import('../src/render/simulator/standFrame');
+    const { resolveSlot, slotsOf, hangCeilingY, HANG_UNDER_ROOF_M } = await import('../src/render/simulator/bannerSlot');
+    const { buildSurface, SURF_VERTS, SURF_COLS } = await import('../src/render/simulator/bannerSurface');
+    const { ROOF_DEFAULTS } = await import('../src/render/simulator/roof');
+    const { roofEdgePoints } = await import('../src/core/roofEdge');
+
+    // Al-Zawraa: four flat roofs, their leading edges at 12.8 m (16 m over the main stand).
+    const zt = templateById('al-zawraa-15k')!;
+    const zmap = generateSeatMap(zt);
+    const zEdge = [12.8, 12.8, 12.8, 16.0];
+    const mesh = new Float32Array(SURF_VERTS * 3);
+    let hung = 0;
+    let zRopes = 0;
+    let zPoles = 0;
+    for (const stand of [0, 1, 2, 3] as const) {
+      const f = buildSpanFrame(zmap, stand, 1);
+      if (f.roofEdgeY === null || Math.abs(f.roofEdgeY - zEdge[stand]) > 0.01) throw new Error(`al-zawraa/${stand}: roof edge at ${f.roofEdgeY}, it is at ${zEdge[stand]}`);
+      for (const slot of slotsOf(f, stand)) {
+        for (const aspect of [0.2, 0.6, 1.5]) {
+          const doc = { ...newBanner('hanging'), slot, aspect };
+          const res = resolveSlot(doc, f);
+          buildSurface(doc, res, { frame: f, crowdFill: 0, wind: 0, progress: 1 }, 0, mesh);
+          hung++;
+          let top = -Infinity;
+          for (let k = 1; k < mesh.length; k += 3) if (mesh[k] > top) top = mesh[k];
+          if (top > zEdge[stand] - HANG_UNDER_ROOF_M + 0.01) throw new Error(`al-zawraa/${stand}: a flown banner's top is at ${top.toFixed(2)} m, the roof's edge at ${zEdge[stand]}`);
+          // Both top corners are tied to the edge, a few metres behind them.
+          for (const c of [0, SURF_COLS - 1]) {
+            const x = mesh[c * 3];
+            const y = mesh[c * 3 + 1];
+            const z = mesh[c * 3 + 2];
+            const tie = f.roofTie(c === 0 ? res.u0 : res.u1, x, z, y);
+            // A corner lower than the gate box behind it cannot be roped over
+            // the box, and stands on a pole. Above the boxes, every corner is tied.
+            if (!tie && y < 6) { zPoles++; continue; }
+            if (!tie) throw new Error(`al-zawraa/${stand}: a flown banner's corner at ${y.toFixed(1)} m has no roof to be tied to`);
+            zRopes++;
+            // Straight behind it: the roof's edge is 1 to 5 m back from the front of each stand.
+            if (Math.abs(tie.y - zEdge[stand]) > 0.01 || Math.hypot(tie.x - x, tie.z - z) > 7.5) throw new Error(`al-zawraa/${stand}: a rope is tied at (${tie.x.toFixed(1)}, ${tie.y.toFixed(1)}, ${tie.z.toFixed(1)}), not on the roof edge over its corner`);
+          }
+        }
+      }
+    }
+
+    if (zRopes < zPoles * 4) throw new Error(`al-zawraa: ${zPoles} corners on poles and only ${zRopes} on ropes, under four roofs`);
+
+    // The slab roof every bowl has: the edge is where roof.ts draws it.
+    const bt = ROOF_CATALOG[0].template;
+    const bmap = generateSeatMap(bt);
+    const top = bt.tiers[bt.tiers.length - 1];
+    const cfg = { ...ROOF_DEFAULTS, ...(bt.roof ?? {}) };
+    const last = Math.max(1, top.rows - 1);
+    const rake = Math.tan((top.rakeDeg * Math.PI) / 180);
+    const slabY = top.baseElevation + (last + 0.5) * top.rowDepth * rake + cfg.rise - cfg.slope - cfg.thickness;
+    const bf = buildSpanFrame(bmap, 1, 1);
+    if (bf.roofEdgeY === null || Math.abs(bf.roofEdgeY - slabY) > 0.01) throw new Error(`the bowl's roof edge is at ${bf.roofEdgeY}, the slab's underside at ${slabY.toFixed(2)}`);
+    if (Math.abs(hangCeilingY(bf) - (slabY - HANG_UNDER_ROOF_M)) > 0.01) throw new Error('a flown banner in the bowl is not held under its roof');
+
+    // Every ground: a rope goes up to its tie and over the seats, a stand
+    // without a roof has no ties at all, and one with a roof has its edge
+    // above its own front row.
+    let ropes = 0;
+    let poles = 0;
+    let open = 0;
+    for (const s of ROOF_CATALOG) {
+      const map = generateSeatMap(s.template);
+      if (!roofEdgePoints(s.template).length !== !map.roofEdge) throw new Error(`${s.template.id}: the seat map and the roofs disagree`);
+      for (const stand of [0, 1, 2, 3] as const) {
+        const f = buildSpanFrame(map, stand, 1);
+        if (!f.ok) continue;
+        if (f.roofEdgeY === null) open++;
+        else if (f.roofEdgeY < f.minY + 4) throw new Error(`${s.template.id}/${stand}: a roof edge at ${f.roofEdgeY.toFixed(1)} m over a front row at ${f.minY.toFixed(1)}`);
+        if (!map.roofEdge && f.roofTie(0.5) !== null) throw new Error(`${s.template.id}/${stand}: a rope tied to a roof that is not there`);
+        const ceil = hangCeilingY(f);
+        for (const u of [0.05, 0.3, 0.5, 0.7, 0.95]) {
+          const p = f.pointAt(u, 0);
+          for (const y of [ceil, Math.min(ceil, 5)]) {
+            const x = p.x + p.ox * 0.9;
+            const z = p.z + p.oz * 0.9;
+            const tie = f.roofTie(u, x, z, y);
+            if (!tie) { poles++; continue; }
+            ropes++;
+            if (tie.y < y + 0.5) throw new Error(`${s.template.id}/${stand}: a rope from ${y.toFixed(1)} m is tied at ${tie.y.toFixed(1)} m`);
+            // Over the seats, measured on the stand itself rather than asked of the rule that chose the tie.
+            const back = (qx: number, qz: number): number => -((qx - p.x) * p.ox + (qz - p.z) * p.oz);
+            const d1 = back(tie.x, tie.z);
+            const d0 = back(x, z);
+            for (let j = 0; j <= 60 && d1 > d0 + 0.5; j++) {
+              const q = f.pointAt(u, j / 60);
+              const d = back(q.x, q.z);
+              if (d <= d0 || d >= d1) continue;
+              const ropeY = y + ((tie.y - y) * (d - d0)) / (d1 - d0);
+              if (ropeY < q.y + 0.3) throw new Error(`${s.template.id}/${stand}: a rope passes ${(q.y - ropeY).toFixed(1)} m under the seats ${d.toFixed(0)} m back`);
+            }
+          }
+        }
+      }
+    }
+    if (ropes < 2000 || open < 30) throw new Error(`flown banners: ${ropes} ropes and ${open} open stands across the grounds, far fewer than there are`);
+    console.log(`banners: flown from the roof's own edge (${hung} at Al-Zawraa under 12.8 and 16 m), ${ropes} ropes on ${ROOF_CATALOG.length} grounds clear the seats, ${poles} corners and ${open} open stands on poles`);
   }
 
   // 9c. Everything on a banner can be picked up, copied, reordered and taken
