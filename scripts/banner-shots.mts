@@ -121,6 +121,23 @@ const SHOTS: Spec[] = [
   { name: 'sign-balcony-steep', ground: 'community-steep-cauldron-55k', kind: 'sign', stand: 0, from: -1, span: 1, tier: 1, row: -1, at: -1, lengthM: 12, aspect: 2 / 12, label: 'NO SURRENDER' },
   { name: 'sign-end-40', ground: 'single-kop-40k', kind: 'sign', stand: 1, from: -1, span: 1, tier: 0, row: 3, at: 0, lengthM: 40, label: 'ULTRAS PRESENTS' },
   { name: 'sign-raise-35', ground: 'generic-bowl-60k', kind: 'sign', stand: 0, from: -1, span: 1, tier: 0, row: 4, at: -1, lengthM: 12, progress: 0.35, label: 'RAISED' },
+  // Al-Zawraa: four separate straight stands, gate boxes standing in them and
+  // a tunnel portal under the Z. A banner here used to be sized on blocks that
+  // were not there, laid on an end stand mixed with the side stands' tails,
+  // and cut by every gate box it crossed. Each stand, over the tunnel, over
+  // the gates, from low down, and the other two kinds.
+  { name: 'zawraa-z-block', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: -1, span: 1, tier: -1, label: 'ZAWRAA' },
+  { name: 'zawraa-z-block-low', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: -1, span: 1, tier: -1, elevationDeg: 8, label: 'ZAWRAA' },
+  { name: 'zawraa-over-gates', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: 1, span: 3, tier: -1, label: 'NAWARIS' },
+  { name: 'zawraa-over-gates-low', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: 1, span: 3, tier: -1, elevationDeg: 8, label: 'NAWARIS' },
+  { name: 'zawraa-whole-side', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: 0, span: 7, tier: -1, label: 'AL NAWARIS' },
+  { name: 'zawraa-end-east', ground: 'al-zawraa-15k', kind: 'stand', stand: 0, from: -1, span: 3, tier: -1, label: 'ULTRAS' },
+  { name: 'zawraa-end-west-low', ground: 'al-zawraa-15k', kind: 'stand', stand: 2, from: 0, span: 2, tier: -1, elevationDeg: 8, label: 'ULTRAS' },
+  { name: 'zawraa-main', ground: 'al-zawraa-15k', kind: 'stand', stand: 3, from: 2, span: 3, tier: 0, label: 'BAGHDAD' },
+  { name: 'zawraa-corner-block', ground: 'al-zawraa-15k', kind: 'stand', stand: 1, from: 6, span: 1, tier: -1, label: 'Z' },
+  { name: 'zawraa-hanging', ground: 'al-zawraa-15k', kind: 'hanging', stand: 1, from: -1, span: 2, tier: -1, label: 'ZAWRAA' },
+  { name: 'zawraa-sign', ground: 'al-zawraa-15k', kind: 'sign', stand: 0, from: -1, span: 1, tier: 0, row: 6, at: -1, lengthM: 14, label: 'AL ZAWRAA' },
+  { name: 'zawraa-sign-fence', ground: 'al-zawraa-15k', kind: 'sign', stand: 1, from: -1, span: 1, tier: 0, row: -1, at: 3, lengthM: 10, label: 'NAWARIS' },
 ];
 
 interface Shot {
@@ -138,7 +155,7 @@ interface Shot {
 const wanted = SHOTS.filter((s) => !filter || s.name.includes(filter) || s.ground.includes(filter));
 if (wanted.length === 0) throw new Error(`no shot matches "${filter}"`);
 
-const vite: ViteDevServer = await createServer({ root: ROOT, server: { port: 5233 }, logLevel: 'error' });
+const vite: ViteDevServer = await createServer({ root: ROOT, server: { port: 5233, host: '127.0.0.1' }, logLevel: 'error' });
 await vite.listen(5233);
 const browser = await chromium
   .launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })

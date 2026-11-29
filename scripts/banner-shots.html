@@ -99,7 +99,10 @@
     await new Promise((r) => setTimeout(r, 420));
     sim.settleBanners(0.5);
     sim.stop();
-    const png = sim.canvas.toDataURL('image/png');
+    // The simulator's own snapshot: it draws the frame and reads it back in one
+    // go. Reading the canvas after the loop has stopped comes back empty on
+    // some machines, as a transparent picture.
+    const png = sim.snapshot({ mark: false });
     // A second frame, most of a gust later. Stills cannot answer "does the
     // wind move it"; two stills nine tenths of a second apart can, and the
     // harness prints how far the fabric actually travelled between them.
