@@ -2083,6 +2083,8 @@ export interface ProOffer {
   plans?: boolean;
   /** Pro's versions and the account offer show on Post it and share (server: PRO_POST_OFFERS). */
   post?: boolean;
+  /** On Post it, Pro's row starts open with the fan's own film playing (server: PRO_POST_OPEN). */
+  postOpen?: boolean;
   /** A new account with a verified email gets the 7 days by itself (server: PRO_AUTO_GIFT). */
   autoGift?: boolean;
   /** No new 7 days are given for now (server: PRO_GIFT_PAUSE): nothing on the site promises them. */
@@ -2134,6 +2136,8 @@ export interface ProState {
   gift?: GiftState;
   /** This account's Pro has ended and it has not said what it rates it: ask, once (server: PRO_RATINGS). */
   rate?: { plan: ProPlan };
+  /** Pro is running and the server counts what it is used for (PRO_USE_LOG): an export names its Pro items (ui/proUse.ts). */
+  useLog?: boolean;
   notified?: boolean;
   offer?: ProOffer;
   soon?: ProSoon;
@@ -2242,6 +2246,19 @@ export function fetchProRatings(): Promise<(ProRatings & { count: number; averag
 /** An export carrying these Pro items left the site while the gift ran (ui/proUse.ts): kept for the end card. */
 export function giftUsed(items: string[]): void {
   if (items.length) void giftPost('used', { items });
+}
+
+/**
+ * An export carrying these Pro items left the site while Pro was running, by
+ * each item's short word (ui/proUse.ts perksOf): counted per account for
+ * /admin, only where the server said it counts (ProState.useLog). The answer
+ * is read and dropped: nothing waits on it.
+ */
+export function proUsed(perks: string[]): void {
+  if (!perks.length) return;
+  void fetch(`${API}/pro/use`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ perks }) })
+    .then((res) => res.text())
+    .catch(() => '');
 }
 
 export async function acceptProGift(): Promise<{ ok: true; endsAt: string } | { ok: false; reason: string; status: number }> {

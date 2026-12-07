@@ -34,7 +34,7 @@ import { LaunchService, priceAt, priceStatus, regularHalalas } from '../src/proL
 import { GiftMailService } from '../src/proGift';
 import { giftEmail } from '../src/proGiftMail';
 import { receiptEmail } from '../src/payReceipt';
-import { OFFER, PRICE_MAX_HALALAS, autoGiftOn, giftMailsOn, matchPass, monthlyPriceInvalid, monthlyPriceSetting, postOffersOn, readPrice } from '../src/proPlan';
+import { OFFER, PRICE_MAX_HALALAS, autoGiftOn, giftMailsOn, matchPass, monthlyPriceInvalid, monthlyPriceSetting, postOffersOn, postOpenOn, readPrice } from '../src/proPlan';
 import type { EmailMessage, EmailSender } from '../src/email';
 
 const HOUR = 3600_000;
@@ -179,6 +179,8 @@ function world(env: Record<string, string> = LIVE, o: { saved?: number } = {}) {
 {
   // Off by default: a deploy changes nothing.
   assert.deepEqual([autoGiftOn({}), giftMailsOn({}), postOffersOn({}), monthlyPriceSetting({}), matchPass({}).on], [false, false, false, null, false]);
+  // PRO_POST_OPEN opens Post it's Pro row by itself: only "on", and only with PRO_POST_OFFERS.
+  assert.deepEqual([postOpenOn({}), postOpenOn({ PRO_POST_OPEN: 'on' }), postOpenOn({ PRO_POST_OPEN: 'true', PRO_POST_OFFERS: 'on' }), postOpenOn({ PRO_POST_OPEN: 'on', PRO_POST_OFFERS: 'on' })], [false, false, false, true]);
   assert.equal(giftMailsOn({ PRO_GIFT_MAILS: 'on' }), false, 'the emails need the automatic gift too');
   assert.equal(giftMailsOn({ PRO_GIFT_MAILS: 'on', PRO_AUTO_GIFT: 'on' }), true);
   for (const [v, h] of [['9.99', 999], ['10', 1000], ['4.5', 450], ['100', 10000], ['1', 100]] as const) assert.equal(readPrice(v), h, v);
@@ -734,7 +736,11 @@ const restore = setEnv(ALL_OFF);
     // The year and the three-plan page (server/test/plans.test.mts): off here, as everywhere until switched on.
     year: { asked: false, price: 89.99, days: 365, priceInvalid: false }, threePlans: false,
     // The gift pause and the ratings (server/test/ratings.test.mts): off here too.
-    giftPause: false, ratings: false, ratingsShow: false });
+    giftPause: false, ratings: false, ratingsShow: false,
+    // What Pro is used for, per account (server/test/prouse.test.mts): off here too.
+    useLog: false,
+    // Post it's Pro row starting open (PRO_POST_OPEN): off here too.
+    postOpen: false });
   assert.deepEqual([admin.giftsStarted.auto.started, admin.giftsStarted.auto.running, admin.giftsStarted.auto.boughtDuring, admin.giftsStarted.accept.started], [1, 1, 1, 0], 'one gift started (the other account has not been back), and its holder bought while it ran');
   await app.inject({ method: 'POST', url: '/api/events', payload: { session: 's1', name: 'pro_offer_post' } });
   await app.inject({ method: 'POST', url: '/api/events', payload: { session: 's1', name: 'pro_get_post' } });

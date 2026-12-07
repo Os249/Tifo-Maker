@@ -150,7 +150,9 @@ export async function exportGate(items: string[], both?: BothWays): Promise<Gate
   if (!st?.live) return 'pro';
   if (st.plan && st.plan !== 'free') {
     // During the 7-day gift, what leaves with Pro items is remembered for the card that says it ended (ui/proUse.ts).
-    if (st.plan === 'gift') void import('./proUse').then((m) => m.noteProUse(list)).catch(() => {});
+    // Where the server counts what Pro is used for (st.useLog), every Pro, paid or the gift, names the items too.
+    const how = { gift: st.plan === 'gift', log: !!st.useLog };
+    if (how.gift || how.log) void import('./proUse').then((m) => m.noteProUse(list, how)).catch(() => {});
     return 'pro';
   }
   const { openExportSheet } = await import('./proSheets');

@@ -2329,7 +2329,9 @@ function turnaroundHtml(){
     + '<button type="button" class="gift-mail" data-kind="end">ended</button> '
     + '<button type="button" class="gift-mail" data-kind="end" data-offer="1">ended, with the price (only for a fan who ticked the box)</button></td></tr>';
   html += '<tr><td>PRO_POST_OFFERS</td><td>' + onOff(s.postOffers) + ': Pro versions and the account offer on Post it and share</td></tr>';
+  html += '<tr><td>PRO_POST_OPEN</td><td>' + onOff(s.postOpen) + ': on Post it, the Pro row starts open with the fan\\'s own tifo playing as the vertical film (needs PRO_POST_OFFERS)</td></tr>';
   html += '<tr><td>PRO_GIFT_PAUSE</td><td>' + onOff(s.giftPause) + ': no new 7 days are given or offered; the ones running keep running to their end</td></tr>';
+  html += '<tr><td>PRO_USE_LOG</td><td>' + onOff(s.useLog) + ': each export that carries Pro items is counted per account and item, for <a href="#members">Members</a> (counts only, never the design)</td></tr>';
   html += '<tr><td>PRO_RATINGS</td><td>' + onOff(s.ratings) + ': an account whose Pro has ended is asked once what it rates it</td></tr>';
   html += '<tr><td>PRO_RATINGS_SHOW</td><td>' + onOff(s.ratingsShow) + ': /pro and the home page show the average and the words you let through below</td></tr>';
   html += '</tbody></table></div>';
@@ -2915,13 +2917,100 @@ function memCounts(list){
   }
   return c;
 }
+/* What Pro is used for (1 Dec 2026). Two counts per pass: the AI it took, by
+   kind (the allowance counters, always kept), and the Pro items its exports
+   carried (PRO_USE_LOG: kept only while that switch is on). */
+var MEM_AI = { std: 'AI designs', polish: 'Polish', photo: 'Stadium photo reads', cutout: 'Smart cut-outs', critique: 'AI reviews', chat: 'AI chat messages' };
+var MEM_AI_ORDER = ['std', 'polish', 'cutout', 'critique', 'chat', 'photo'];
+var MEM_PERK = { vertical: 'Vertical 9:16 video', hd: 'Full HD video', poster: '4K poster', nomark: 'No mark', led: 'LED board words', ledfile: 'LED board file',
+  flip: 'Two-phase card flip', font: 'Pro font', portrait: 'Portrait style', credit: 'Credit line', kit: 'Club kit in use', pack: 'Designer pack', proposal: 'Proposal sheet', reel: 'Reel video', other: 'Other Pro item' };
+function memPerkKeys(){
+  return (MEMBERS && MEMBERS.perkKeys) || ['vertical', 'hd', 'poster', 'nomark', 'led', 'ledfile', 'flip', 'font', 'portrait', 'credit', 'kit', 'pack', 'proposal', 'reel', 'other'];
+}
+/* The month ceiling Pro gives of one kind, for "4 of 70". */
+function memCeiling(kind){
+  var w = (MEMBERS && MEMBERS.limits && MEMBERS.limits[kind]) || [];
+  for (var i = 0; i < w.length; i++) if (w[i].period === 'month') return w[i].limit;
+  return 0;
+}
+/* One pass: what it used, in words (HTML). */
+function memWhat(p){
+  var parts = [], by = p.usedBy || {}, pk = p.perks || {};
+  for (var i = 0; i < MEM_AI_ORDER.length; i++){
+    var k = MEM_AI_ORDER[i], n = Number(by[k]) || 0;
+    if (!n) continue;
+    var cap = memCeiling(k);
+    parts.push(esc(MEM_AI[k]) + ' <b>' + fmt(n) + '</b>' + (cap ? '<span class="dim"> of ' + fmt(cap) + '</span>' : ''));
+  }
+  var keys = memPerkKeys();
+  for (var j = 0; j < keys.length; j++){
+    var m = Number(pk[keys[j]]) || 0;
+    if (m) parts.push(esc(MEM_PERK[keys[j]] || keys[j]) + ' <b>' + fmt(m) + '</b>');
+  }
+  if (!parts.length) return '<span class="dim">nothing yet</span>';
+  return parts.join(' &middot; ');
+}
+/* Every pass on the list, summed by what was used: how many accounts, how many uses, the gift against bought or given. */
+function memUseTable(){
+  var rows = (MEMBERS && MEMBERS.passes) || [], acc = {}, all = {}, gifts = {}, paid = {};
+  function add(label, user, n, gift){
+    var r = acc[label] || (acc[label] = { label: label, n: 0, gift: {}, paid: {} });
+    r.n += n;
+    (gift ? r.gift : r.paid)[user] = 1;
+  }
+  for (var i = 0; i < rows.length; i++){
+    var p = rows[i], user = p.username || ('?' + p.id), gift = p.plan === 'gift';
+    all[user] = 1;
+    (gift ? gifts : paid)[user] = 1;
+    var by = p.usedBy || {}, pk = p.perks || {}, k;
+    for (k in by) if (Number(by[k]) > 0) add(MEM_AI[k] || k, user, Number(by[k]), gift);
+    for (k in pk) if (Number(pk[k]) > 0) add(MEM_PERK[k] || k, user, Number(pk[k]), gift);
+  }
+  var count = function(o){ var c = 0; for (var x in o) c++; return c; };
+  var list = [];
+  for (var l in acc) list.push(acc[l]);
+  list.sort(function(a, b){ return (count(b.gift) + count(b.paid)) - (count(a.gift) + count(a.paid)) || b.n - a.n; });
+  var html = '<h2 class="sec">What Pro is used for <span class="hint">every pass on this list</span></h2>';
+  html += '<p class="note">Of ' + fmt(count(all)) + ' accounts that have held Pro (' + fmt(count(gifts)) + ' on the 7-day gift, ' + fmt(count(paid)) + ' bought or given): how many used each thing at least once, and how many times in all. '
+    + 'The AI rows are always counted. The export rows (video, poster, no mark, fonts, styles, kit) are counted '
+    + (MEMBERS && MEMBERS.useLog ? 'since PRO_USE_LOG was switched on: an export from before it is not here.' : '<b>only while PRO_USE_LOG is on, and it is off</b>: switch it on to see them.') + '</p>';
+  if (!list.length) return html + '<p class="empty">Nobody has used anything Pro gives yet.</p>';
+  html += '<div class="scroll"><table class="tbl" id="mem-use"><thead><tr><th>What</th><th>Accounts on the gift</th><th>Accounts that bought or were given</th><th>Uses in all</th></tr></thead><tbody>';
+  for (var q = 0; q < list.length; q++){
+    var r = list[q];
+    html += '<tr><td>' + esc(r.label) + '</td><td>' + fmt(count(r.gift)) + ' <span class="dim">' + pct(count(r.gift), count(gifts)) + '</span></td><td>'
+      + fmt(count(r.paid)) + ' <span class="dim">' + pct(count(r.paid), count(paid)) + '</span></td><td>' + fmt(r.n) + '</td></tr>';
+  }
+  return html + '</tbody></table></div>';
+}
+/* How close accounts get to their limits, on Free and on Pro: how many used a kind at all, and how many reached a
+   quarter, half, three quarters and all of it in their best day, week or month (pro.ts limitReach). */
+function memReachTable(){
+  var rows = (MEMBERS && MEMBERS.reach) || [];
+  var html = '<h2 class="sec">How close accounts get to their limits <span class="hint">last ' + fmt((MEMBERS && MEMBERS.reachDays) || 30) + ' days</span></h2>';
+  html += '<p class="note">For each limit: the accounts that used that kind at all, and how many of them reached 25%, 50%, 75% and all of it in their best day, week or month. '
+    + 'A limit almost nobody reaches does not sell Pro; one that most reach on the first day sends people away. Measured against the limit as it is today, also for days before it last changed. '
+    + 'A Pro pass\\'s own month is in the list below, per account.</p>';
+  var any = false, PER = { day: 'a day', week: 'a week', month: 'a month' };
+  var body = '';
+  for (var i = 0; i < rows.length; i++){
+    var r = rows[i];
+    if (!r.accounts) continue;
+    any = true;
+    body += '<tr><td>' + (r.plan === 'pro' ? 'Pro' : 'Free') + '</td><td>' + esc(MEM_AI[r.kind] || r.kind) + '</td><td>' + fmt(r.limit) + ' ' + PER[r.period] + '</td><td>' + fmt(r.accounts) + '</td>';
+    for (var j = 0; j < 4; j++) body += '<td>' + fmt(r.reached[j]) + ' <span class="dim">' + pct(r.reached[j], r.accounts) + '</span></td>';
+    body += '</tr>';
+  }
+  if (!any) return html + '<p class="empty">No AI allowance has been used in this time.</p>';
+  return html + '<div class="scroll"><table class="tbl" id="mem-reach"><thead><tr><th>Plan</th><th>What</th><th>Limit</th><th>Accounts that used it</th><th>Reached 25%</th><th>50%</th><th>75%</th><th>All of it</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+}
 function memPassesHtml(m){
   var now = Date.now();
-  var html = '<table class="tbl"><thead><tr><th>Pass</th><th>How</th><th>From</th><th>Until</th><th>Pro used</th><th>Now</th></tr></thead><tbody>';
+  var html = '<table class="tbl"><thead><tr><th>Pass</th><th>How</th><th>From</th><th>Until</th><th>What it used</th><th>Last Pro export</th><th>Now</th></tr></thead><tbody>';
   for (var i = 0; i < m.passes.length; i++){
     var p = m.passes[i], st = memState(p, now);
-    html += '<tr><td>' + esc(PRO_PLAN_LABEL[p.plan] || p.plan) + '</td><td>' + memHow(p) + '</td><td>' + esc(memDay(p.startsAt)) + '</td><td>' + esc(memDay(p.endsAt)) + '</td><td>'
-      + (p.used ? fmt(p.used) + ' uses' : '<span class="dim">not yet</span>') + '</td><td>'
+    html += '<tr><td>' + esc(PRO_PLAN_LABEL[p.plan] || p.plan) + '</td><td>' + memHow(p) + '</td><td>' + esc(memDay(p.startsAt)) + '</td><td>' + esc(memDay(p.endsAt)) + '</td><td style="white-space:normal">'
+      + memWhat(p) + '</td><td>' + (p.perkLast ? esc(memDay(p.perkLast)) : '<span class="dim">none counted</span>') + '</td><td>'
       + (st === 'on' ? '<b>running</b>' : st === 'later' ? 'starts ' + esc(memDay(p.startsAt)) : st === 'revoked' ? '<span class="dim">ended by hand or refund, ' + esc(memDay(p.revokedAt)) + '</span>' : '<span class="dim">ran out</span>') + '</td></tr>';
   }
   return html + '</tbody></table>';
@@ -2946,6 +3035,9 @@ function membersTab(){
         + '<button id="mem-grant" type="button" class="primary">Give Pro</button></p>';
   html += '<p class="note">Any account, free of charge: a prize, a supporters group, a thank-you. 30 days unless you type other days (1 to 400). The days count from today, also for someone who already has Pro: 30 days given to a member with 10 left makes it 30, not 40.</p>';
   html += '<p id="mem-out" class="note" role="status" aria-live="polite">' + MEM_MSG + '</p>';
+
+  html += memUseTable();
+  html += memReachTable();
 
   html += '<h2 class="sec">The members</h2>';
   var F = [['now', 'Members now', c.now], ['paid', 'Bought', c.paid], ['hand', 'Given by hand', c.hand], ['gift', '7-day gift', c.gift], ['past', 'Used to be', c.past]];
@@ -2982,14 +3074,14 @@ function membersTab(){
         for (var q = 0; q < a.live.length; q++) ids.push(a.live[q].id);
         html += '<td>' + memHow(a.cur) + (a.live.length > 1 ? '<br><span class="dim">' + fmt(a.live.length) + ' passes running or waiting</span>' : '') + '</td><td>' + esc(memDay(a.cur.startsAt)) + '</td><td>' + esc(memDay(new Date(a.until).toISOString())) + '</td><td>'
           + (days <= 7 ? '<b class="warn">' + fmt(days) + (days === 1 ? ' day' : ' days') + '</b>' : fmt(days) + ' days') + '</td><td>'
-          + (a.used ? fmt(a.used) + ' uses' : '<span class="dim">not yet</span>') + '</td><td>' + more + give
+          + '<span class="mem-what" style="white-space:normal">' + memWhat(a.cur) + '</span></td><td>' + more + give
           + ' <button type="button" class="mem-revoke" data-user="' + esc(name) + '" data-passes="' + esc(ids.join(',')) + '" data-paid="' + (a.kind === 'paid' ? '1' : '0') + '">Revoke</button></td></tr>';
       }
       if (MEM_OPEN[name]) html += '<tr data-user="' + esc(name.toLowerCase()) + '"><td colspan="' + (past ? 5 : 7) + '">' + memPassesHtml(a) + '</td></tr>';
     }
     html += '</tbody></table></div>';
   }
-  html += '<p class="note">"Revoke" ends Pro for that account now: every pass it still holds. It does not give any money back. To refund someone who bought, use Refund on <a href="#orders">Orders and refunds</a>: that returns the money and ends the pass in one step. "Pro used" counts the AI designs, reviews and messages taken on the pass.</p>';
+  html += '<p class="note">"Revoke" ends Pro for that account now: every pass it still holds. It does not give any money back. To refund someone who bought, use Refund on <a href="#orders">Orders and refunds</a>: that returns the money and ends the pass in one step. "Pro used" is what the pass that makes them Pro now has used: the AI it took, by kind, against Pro\\'s ceiling for its month, then the Pro items its exports carried (counted while PRO_USE_LOG is on). "Passes" shows the same for every pass the account has held.</p>';
   if ((MEMBERS.passes || []).length >= (MEMBERS.max || 0)) html += '<p class="note">Showing the newest ' + fmt(MEMBERS.max) + ' passes.</p>';
   html += lookupHtml();
   return html;

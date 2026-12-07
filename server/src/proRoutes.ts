@@ -11,8 +11,8 @@
  * and which plan.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PLAN_WINDOWS, UNLISTED, autoGiftOn, giftMailsOn, giftPauseOn, ratingsOn, ratingsShowOn, matchPass, monthlyPriceInvalid, monthlyPriceSetting, postOffersOn, proMode, previewUsers, threePlansOn, yearPlan, yearPriceInvalid, PRODUCTS, type AllowanceKind, type MatchPass, type Product, type Window, type YearPlan } from './proPlan';
-import { RATING_MIN_SHOWN, disposableListStatus, rateInput, type ProAccount, type ProService, type RatingsShown } from './pro';
+import { ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PLAN_WINDOWS, UNLISTED, autoGiftOn, giftMailsOn, giftPauseOn, ratingsOn, ratingsShowOn, matchPass, monthlyPriceInvalid, monthlyPriceSetting, postOffersOn, postOpenOn, proMode, previewUsers, threePlansOn, yearPlan, yearPriceInvalid, PRODUCTS, type AllowanceKind, type MatchPass, type Product, type Window, type YearPlan } from './proPlan';
+import { PERK_KEYS, RATING_MIN_SHOWN, disposableListStatus, rateInput, type ProAccount, type ProService, type RatingsShown } from './pro';
 import { GuestPace, PRICE_ANSWERS_MAX, PRICE_BANDS, accountVoter, deviceKey, deviceVoter, readPriceInput, summarizeAll } from './proPrice';
 import type { PriceAnswer } from './proRepo';
 import type { PaidOrder } from './payRepo';
@@ -110,6 +110,8 @@ const ADMIN_PRICE_ROWS = 300;
 const ADMIN_RATING_ROWS = 500;
 /** Passes /admin's Members tab is sent, the newest first. */
 const ADMIN_MEMBER_ROWS = 2000;
+/** "How close to the limits" on /admin looks this far back (allowance counters are kept 45 days). */
+const ADMIN_REACH_DAYS = 30;
 
 /** The parts of the offer the Pro page shows: Free against Pro, one price, and whether this visitor can buy it. */
 function publicOffer(p: PriceNow, paymentsOpen: boolean, checkout: 'invoice' | 'form' = 'invoice', autoRenew = false, match: MatchPass | null = null, year: YearPlan | null = null) {
@@ -123,6 +125,8 @@ function publicOffer(p: PriceNow, paymentsOpen: boolean, checkout: 'invoice' | '
     ...(paymentsOpen && match?.on ? { match: { price: match.halalas / 100, days: match.days, hours: match.days * 24 } } : {}),
     // Pro's versions and the account offer show on Post it and share (PRO_POST_OFFERS).
     ...(postOffersOn() ? { post: true } : {}),
+    // ...and on Post it the row starts open, the fan's own film playing (PRO_POST_OPEN).
+    ...(postOpenOn() ? { postOpen: true } : {}),
     // The gift starts by itself for a new account with a verified email (PRO_AUTO_GIFT): the account offer may say so.
     // Not while new gifts are paused (PRO_GIFT_PAUSE): then nothing on the site promises the 7 days.
     ...(autoGiftOn() && !giftPauseOn() ? { autoGift: true } : {}),
@@ -209,6 +213,8 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
       ...(renewal ? { renewal: true } : {}),
       ...(founder ? { founder } : {}),
       ...(rate ? { rate } : {}),
+      // Only said while Pro is running and its use is counted (PRO_USE_LOG): the browser then names what an export carried.
+      ...(plan !== 'free' && pro.useLog() ? { useLog: true } : {}),
       ...bought,
       soon: soonOffer(),
       now: pro.now().toISOString(),
@@ -291,6 +297,15 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
     const acct = await giftAccount(req, reply);
     if (!acct) return;
     await pro.giftUsed(acct, (req.body as { items?: unknown } | null)?.items).catch(() => false);
+    return { ok: true };
+  });
+
+  // An export with Pro items left the site while Pro was running, the gift or a paid pass (PRO_USE_LOG):
+  // counted per item on the pass, for /admin -> Members. Answers the same whether or not anything was kept.
+  app.post('/api/pro/use', deps.useConfig ?? cfg, async (req, reply) => {
+    const acct = await giftAccount(req, reply);
+    if (!acct) return;
+    await pro.perkUsed(acct, (req.body as { perks?: unknown } | null)?.perks).catch(() => false);
     return { ok: true };
   });
 
@@ -490,12 +505,13 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
       throwawayList: disposableListStatus(),
       // The settings of 22 Nov 2026, as the server reads them: nothing secret is among them.
       settings: {
-        autoGift: autoGiftOn(), giftMails: giftMailsOn(), postOffers: postOffersOn(),
+        autoGift: autoGiftOn(), giftMails: giftMailsOn(), postOffers: postOffersOn(), postOpen: postOpenOn(),
         monthlyPrice: monthlyPriceSetting() === null ? null : monthlyPriceSetting()! / 100, monthlyPriceInvalid: monthlyPriceInvalid(),
         match: ((m) => ({ asked: m.on, price: m.halalas / 100, days: m.days }))(matchPass()),
         year: ((y) => ({ asked: y.on, price: y.halalas / 100, days: y.days, priceInvalid: yearPriceInvalid() }))(yearPlan()),
         threePlans: threePlansOn(),
         giftPause: giftPauseOn(), ratings: ratingsOn(), ratingsShow: ratingsShowOn(),
+        useLog: pro.useLog(),
       },
       giftsStarted: await giftCounts(),
       cutoutConfigured: deps.cutoutConfigured(),
@@ -548,9 +564,18 @@ export function registerProRoutes(app: FastifyInstance, deps: ProRouteDeps): voi
       now: pro.now().toISOString(),
       max: ADMIN_MEMBER_ROWS,
       giftDays: OFFER.gift.days,
+      // Whether exports are being counted per item (PRO_USE_LOG), the items in the order the page lists them,
+      // and Pro's ceilings by kind, so the page can say how much of each a pass has used.
+      useLog: pro.useLog(),
+      perkKeys: PERK_KEYS,
+      // How close accounts got to each limit in the last 30 days (the counters are kept 45).
+      reachDays: ADMIN_REACH_DAYS,
+      reach: await pro.limitReach(ADMIN_REACH_DAYS).catch(() => []),
+      limits: Object.fromEntries(ALLOWANCE_KINDS.map((k) => [k, PLAN_WINDOWS.monthly[k].map((w) => ({ period: w.period === 'cycle' ? 'month' : w.period, limit: w.limit }))])),
       passes: rows.map((p) => ({
         id: p.id, username: p.username, plan: p.plan, source: p.source, startsAt: p.startsAt, endsAt: p.endsAt,
         createdAt: p.createdAt, revokedAt: p.revokedAt, givenBy: p.givenBy, used: p.used,
+        usedBy: p.usedBy, perks: p.perks, perkLast: p.perkLast,
       })),
     };
   });

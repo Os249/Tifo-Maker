@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PAID_PLANS, PLAN_RANK, PLAN_WINDOWS, autoGiftOn, cycleOf, giftPauseOn, liveFor, periodEnd, periodKey, ratingsOn, ratingsShowOn,
+  ALLOWANCE_KINDS, FREE_WINDOWS, OFFER, PAID_PLANS, PLAN_RANK, PLAN_WINDOWS, autoGiftOn, cycleOf, giftPauseOn, liveFor, periodEnd, periodKey, ratingsOn, ratingsShowOn, useLogOn,
   type AllowanceKind, type PassPlan, type PlanKind, type Window,
 } from './proPlan';
 import type { ProGift, ProPass, ProRepository } from './proRepo';
@@ -123,6 +123,31 @@ export const GIFT_END_CARD_DAYS = 14;
 export const GIFT_USE_KEYS = 12;
 /** An item's key as the browser names it: one of the interface's own string keys. */
 const USE_KEY = /^[a-z][A-Za-z0-9.]{1,39}$/;
+
+/**
+ * The Pro items an export can carry, as /admin counts them per account
+ * (PRO_USE_LOG; src/ui/proUse.ts names an export's items with the same words):
+ * the vertical video, the Full HD video, the 4K poster, no mark, the words on
+ * the LED boards, an LED board file, the two-phase card flip, a Pro font, a
+ * portrait style, the credit line, a club kit in use, the designer pack, the
+ * proposal sheet, the reel, and anything a newer browser names that this
+ * server does not know yet.
+ */
+export const PERK_KEYS = ['vertical', 'hd', 'poster', 'nomark', 'led', 'ledfile', 'flip', 'font', 'portrait', 'credit', 'kit', 'pack', 'proposal', 'reel', 'other'] as const;
+export type PerkKey = (typeof PERK_KEYS)[number];
+
+/** One row of /admin's "how close to the limits": a kind's window on Free or on Pro (ProService.limitReach). */
+export interface LimitReach {
+  plan: 'free' | 'pro';
+  kind: AllowanceKind;
+  period: 'day' | 'week' | 'month';
+  /** Today's limit for that window. */
+  limit: number;
+  /** Accounts that used this kind at all in the time looked at. */
+  accounts: number;
+  /** How many of them reached 25%, 50%, 75% and 100% of the limit in their best period. */
+  reached: [number, number, number, number];
+}
 
 /** The rating is asked for this long after Pro ends; later than that, the moment has passed. */
 export const RATING_ASK_DAYS = 30;
@@ -373,6 +398,57 @@ export class ProService {
     const { plan, pass } = await this.plan(acct.id);
     if (plan !== 'gift' || !pass) return false;
     return this.repo.giftUse(acct.id, clean, GIFT_USE_KEYS);
+  }
+
+  /**
+   * How close accounts get to their limits (1 Dec 2026), for /admin: for each
+   * kind, on Free and on Pro, and for each of its day, week and month windows,
+   * how many accounts used it at all since `days` ago and how many reached a
+   * quarter, half, three quarters and all of today's limit in their best
+   * period. Read from the allowance counters, which are kept 45 days; a pass's
+   * own month is not here (the Members list has it per pass). A counter from
+   * before a limit changed is still measured against today's limit.
+   */
+  async limitReach(days: number): Promise<LimitReach[]> {
+    const rows = await this.repo.counterRows(new Date(this.now().getTime() - days * 24 * 3600_000));
+    const out: LimitReach[] = [];
+    for (const plan of ['free', 'pro'] as const) {
+      for (const kind of ALLOWANCE_KINDS) {
+        const wins = plan === 'free' ? FREE_WINDOWS[kind] : PLAN_WINDOWS.monthly[kind];
+        for (const w of wins) {
+          if (w.period === 'cycle') continue;
+          const best = new Map<string, number>();
+          for (const r of rows) {
+            if (r.kind !== kind || r.pro !== (plan === 'pro') || r.period[0] !== w.period[0]) continue;
+            best.set(r.userId, Math.max(best.get(r.userId) ?? 0, r.used));
+          }
+          const at = (share: number): number => [...best.values()].filter((u) => u >= Math.ceil(w.limit * share)).length;
+          out.push({ plan, kind, period: w.period, limit: w.limit, accounts: best.size, reached: [at(0.25), at(0.5), at(0.75), at(1)] });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** What Pro is used for is counted per account (PRO_USE_LOG=on). */
+  useLog(): boolean {
+    return useLogOn(this.env);
+  }
+
+  /**
+   * An export carrying these Pro items left the site while Pro was running
+   * (the gift or a paid pass): one more of each is counted on the pass that
+   * gives the account its Pro, for /admin -> Members. The browser's word, and
+   * it gives nothing: only items on PERK_KEYS are kept, only for an account
+   * that holds Pro now, and only with PRO_USE_LOG on.
+   */
+  async perkUsed(acct: ProAccount, keys: unknown): Promise<boolean> {
+    if (!this.useLog() || !this.live(acct.username) || !Array.isArray(keys)) return false;
+    const clean = [...new Set(keys.filter((k): k is PerkKey => typeof k === 'string' && (PERK_KEYS as readonly string[]).includes(k)))];
+    if (!clean.length) return false;
+    const { plan, pass } = await this.plan(acct.id);
+    if (plan === 'free' || !pass) return false;
+    return this.repo.perkUse(acct.id, pass.id, clean, this.now(), PERK_KEYS.length);
   }
 
   /**

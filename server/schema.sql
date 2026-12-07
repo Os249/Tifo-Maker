@@ -987,3 +987,21 @@ CREATE TABLE IF NOT EXISTS pro_ratings (
   approved_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS pro_ratings_rated_idx ON pro_ratings (rated_at DESC) WHERE stars IS NOT NULL;
+
+-- What Pro is used for, per account (1 Dec 2026, PRO_USE_LOG; pro.ts
+-- perkUsed). One row per pass and Pro item: how many exports left the site
+-- carrying that item while the pass was the Pro its holder had ('vertical',
+-- 'hd', 'poster', 'nomark', 'led', 'font', 'portrait', 'credit', 'kit'...;
+-- the list is pro.ts PERK_KEYS). Counts only: never the design, the file or
+-- its name. Read by /admin -> Members. Goes with the pass or the account.
+-- Safe to run again.
+CREATE TABLE IF NOT EXISTS pro_perk_use (
+  user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  pass_id  UUID NOT NULL REFERENCES pro_passes(id) ON DELETE CASCADE,
+  perk     TEXT NOT NULL CHECK (char_length(perk) BETWEEN 2 AND 24),
+  n        INT NOT NULL DEFAULT 0 CHECK (n >= 0),
+  first_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, pass_id, perk)
+);
+CREATE INDEX IF NOT EXISTS pro_perk_use_pass_idx ON pro_perk_use (pass_id);
