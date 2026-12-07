@@ -86,6 +86,23 @@ export interface ProMemberPass extends ProPass {
   givenBy: string | null;
   /** What its months have spent of Pro's allowances (passUse). */
   used: number;
+  /** The same, by kind: { std: 4, polish: 1 }. Kinds never used are left out. */
+  usedBy: Record<string, number>;
+  /** Pro items its holder's exports carried while it ran (PRO_USE_LOG), by item, with how many exports. */
+  perks: Record<string, number>;
+  /** The last export that carried a Pro item, when there was one. */
+  perkLast: string | null;
+}
+
+/** One allowance counter as /admin's limit table reads it. */
+export interface CounterRow {
+  userId: string;
+  kind: string;
+  /** 'd:2026-12-01', 'w:2026-11-29' or 'm:2026-12'. */
+  period: string;
+  used: number;
+  /** Its account held Pro (the gift or a paid pass) when the counter was last touched. */
+  pro: boolean;
 }
 
 /** One counter to bump: the stored key of a period and its ceiling. */
@@ -234,6 +251,10 @@ export interface ProRepository {
   giftMark(userId: string, which: 'welcome' | 'end', now: Date): Promise<boolean>;
   /** Count one more use of each of these Pro items on the account's gift. At most `maxKeys` different items are kept. */
   giftUse(userId: string, keys: string[], maxKeys: number): Promise<boolean>;
+  /** Count one more export carrying each of these Pro items on a pass (PRO_USE_LOG). At most `maxKeys` different items per pass. */
+  perkUse(userId: string, passId: string, perks: string[], now: Date, maxKeys: number): Promise<boolean>;
+  /** What was counted for an account, every pass together: item -> exports (the account's own data export). */
+  perksOf(userId: string): Promise<Record<string, number>>;
   /** "Email me Pro's news and offers", ticked or unticked by the gift's holder. False when there is no started gift. */
   giftOffersOk(userId: string, ok: boolean, now: Date): Promise<boolean>;
   /**
@@ -273,6 +294,12 @@ export interface ProRepository {
   stats(now: Date): Promise<ProStats>;
   /** Every pass ever given, the newest first, for /admin's Members tab. */
   members(limit: number): Promise<ProMemberPass[]>;
+  /**
+   * Every day, week and month counter touched since `since` (not a pass's own
+   * months), with whether its account held Pro when it was last touched: what
+   * /admin's "how close to the limits" is counted from (pro.ts limitReach).
+   */
+  counterRows(since: Date): Promise<CounterRow[]>;
   /** How much of any allowance one pass's months have used (a refund asks: was Pro used?). */
   passUse(userId: string, passId: string): Promise<number>;
   /** Drop allowance counters nobody has touched for this long. */
@@ -296,6 +323,8 @@ export class MemoryProRepository implements ProRepository {
   private prices = new Map<string, PriceAnswer & { userId: string | null; seq: number }>();
   private priceSeq = 0;
   private ratings = new Map<string, ProRating>();
+  /** Pro items exported per pass (pass id to its counts). */
+  private perkRows = new Map<string, { userId: string; n: Record<string, number>; last: string }>();
 
   /** `nameOf` names an account for /admin's list (the memory auth store's usernameOf). */
   constructor(private readonly nameOf: (userId: string) => string | null = () => null) {}
@@ -631,14 +660,61 @@ export class MemoryProRepository implements ProRepository {
     };
   }
 
+  async perkUse(userId: string, passId: string, perks: string[], now: Date, maxKeys: number): Promise<boolean> {
+    if (!this.passes.some((p) => p.id === passId && p.userId === userId)) return false;
+    const row = this.perkRows.get(passId) ?? { userId, n: {} as Record<string, number>, last: now.toISOString() };
+    let any = false;
+    for (const k of perks) {
+      if (!(k in row.n) && Object.keys(row.n).length >= maxKeys) continue;
+      row.n[k] = Math.min(99999, (row.n[k] ?? 0) + 1);
+      any = true;
+    }
+    if (any) {
+      row.last = now.toISOString();
+      this.perkRows.set(passId, row);
+    }
+    return any;
+  }
+
+  async perksOf(userId: string): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    for (const row of this.perkRows.values()) {
+      if (row.userId !== userId) continue;
+      for (const [k, n] of Object.entries(row.n)) out[k] = (out[k] ?? 0) + n;
+    }
+    return out;
+  }
+
   async members(limit: number): Promise<ProMemberPass[]> {
     const rows = [...this.passes].reverse().slice(0, limit);
-    return Promise.all(rows.map(async (p) => ({
-      ...p,
-      username: this.nameOf(p.userId) || null,
-      givenBy: this.givers.has(p.id) ? this.nameOf(this.givers.get(p.id)!) || null : null,
-      used: await this.passUse(p.userId, p.id),
-    })));
+    return Promise.all(rows.map(async (p) => {
+      const usedBy: Record<string, number> = {};
+      for (const [k, v] of this.counters) {
+        const [u, kind, key] = k.split('|');
+        if (u === p.userId && key?.startsWith(`c:${p.id}:`) && v.used > 0) usedBy[kind] = (usedBy[kind] ?? 0) + v.used;
+      }
+      const perk = this.perkRows.get(p.id);
+      return {
+        ...p,
+        username: this.nameOf(p.userId) || null,
+        givenBy: this.givers.has(p.id) ? this.nameOf(this.givers.get(p.id)!) || null : null,
+        used: await this.passUse(p.userId, p.id),
+        usedBy,
+        perks: perk ? { ...perk.n } : {},
+        perkLast: perk ? perk.last : null,
+      };
+    }));
+  }
+
+  async counterRows(since: Date): Promise<CounterRow[]> {
+    const out: CounterRow[] = [];
+    for (const [k, v] of this.counters) {
+      const [userId, kind, period] = k.split('|');
+      if (v.at < since.getTime() || v.used <= 0 || !/^[dwm]:/.test(period ?? '')) continue;
+      const pro = this.passes.some((p) => p.userId === userId && Date.parse(p.startsAt) <= v.at && Date.parse(p.revokedAt ?? p.endsAt) > v.at);
+      out.push({ userId, kind, period, used: v.used, pro });
+    }
+    return out;
   }
 
   async passUse(userId: string, passId: string): Promise<number> {
@@ -1185,7 +1261,12 @@ export class PgProRepository implements ProRepository {
       `SELECT p.id, p.user_id, p.plan, p.starts_at, p.ends_at, p.source, p.created_at, p.revoked_at,
               u.username, g.username AS given_by,
               (SELECT COALESCE(sum(a.used), 0)::int FROM pro_allowance a
-                WHERE a.user_id = p.user_id AND a.period LIKE 'c:' || p.id::text || ':%') AS used
+                WHERE a.user_id = p.user_id AND a.period LIKE 'c:' || p.id::text || ':%') AS used,
+              (SELECT jsonb_object_agg(k.kind, k.n) FROM (
+                 SELECT a.kind, sum(a.used)::int AS n FROM pro_allowance a
+                  WHERE a.user_id = p.user_id AND a.period LIKE 'c:' || p.id::text || ':%' AND a.used > 0 GROUP BY a.kind) k) AS used_by,
+              (SELECT jsonb_object_agg(x.perk, x.n) FROM pro_perk_use x WHERE x.pass_id = p.id AND x.n > 0) AS perks,
+              (SELECT max(x.last_at) FROM pro_perk_use x WHERE x.pass_id = p.id) AS perk_last
        FROM pro_passes p
        JOIN users u ON u.id = p.user_id
        LEFT JOIN users g ON g.id = p.created_by
@@ -1197,7 +1278,46 @@ export class PgProRepository implements ProRepository {
       username: x.username ? String(x.username) : null,
       givenBy: x.given_by ? String(x.given_by) : null,
       used: Number(x.used ?? 0),
+      usedBy: usesOf(x.used_by),
+      perks: usesOf(x.perks),
+      perkLast: iso((x.perk_last ?? null) as string | null),
     }));
+  }
+
+  async perkUse(userId: string, passId: string, perks: string[], now: Date, maxKeys: number): Promise<boolean> {
+    let any = false;
+    for (const k of perks) {
+      // One more of an item already counted on this pass, or a new item while there is room for one. The
+      // pass must be this account's own: the browser names neither, the service does.
+      const r = await this.pool.query(
+        `INSERT INTO pro_perk_use (user_id, pass_id, perk, n, first_at, last_at)
+         SELECT $1, $2, $3, 1, $4, $4
+          WHERE EXISTS (SELECT 1 FROM pro_passes WHERE id = $2 AND user_id = $1)
+            AND (EXISTS (SELECT 1 FROM pro_perk_use WHERE user_id = $1 AND pass_id = $2 AND perk = $3)
+                 OR (SELECT count(*) FROM pro_perk_use WHERE user_id = $1 AND pass_id = $2) < $5)
+         ON CONFLICT (user_id, pass_id, perk) DO UPDATE SET n = LEAST(99999, pro_perk_use.n + 1), last_at = EXCLUDED.last_at`,
+        [userId, passId, k, now, maxKeys],
+      );
+      if ((r.rowCount ?? 0) > 0) any = true;
+    }
+    return any;
+  }
+
+  async perksOf(userId: string): Promise<Record<string, number>> {
+    const r = await this.pool.query('SELECT perk, sum(n)::int AS n FROM pro_perk_use WHERE user_id = $1 AND n > 0 GROUP BY perk', [userId]);
+    return Object.fromEntries(r.rows.map((x) => [x.perk as string, Number(x.n)]));
+  }
+
+  async counterRows(since: Date): Promise<CounterRow[]> {
+    const r = await this.pool.query(
+      `SELECT a.user_id, a.kind, a.period, a.used,
+              EXISTS (SELECT 1 FROM pro_passes p WHERE p.user_id = a.user_id AND p.starts_at <= a.updated_at
+                        AND COALESCE(p.revoked_at, p.ends_at) > a.updated_at) AS pro
+       FROM pro_allowance a
+       WHERE a.updated_at >= $1 AND a.used > 0 AND (a.period LIKE 'd:%' OR a.period LIKE 'w:%' OR a.period LIKE 'm:%')`,
+      [since],
+    );
+    return r.rows.map((x) => ({ userId: String(x.user_id), kind: String(x.kind), period: String(x.period), used: Number(x.used), pro: !!x.pro }));
   }
 
   async passUse(userId: string, passId: string): Promise<number> {

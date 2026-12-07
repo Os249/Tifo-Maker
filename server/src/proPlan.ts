@@ -227,6 +227,7 @@ export const OFFER = {
 //   PRO_AUTO_GIFT=on         the 7-day gift starts by itself (pro.ts giftFor).
 //   PRO_GIFT_MAILS=on        the gift's three emails are sent (proGift.ts).
 //   PRO_POST_OFFERS=on       Pro and the account offer show on Post it and share.
+//   PRO_POST_OPEN=on         on Post it, Pro's row starts open with the fan's own tifo playing as the vertical film.
 //   PRO_YEAR=on              the year is sold (365 days, one payment, never renews).
 //   PRO_YEAR_PRICE=89.99     its price in riyals (default OFFER.year.price).
 //   PRO_THREE_PLANS=on       /pro is the three-plan page (the price list), and the
@@ -234,6 +235,7 @@ export const OFFER = {
 //   PRO_GIFT_PAUSE=on        no new 7 days are given; the ones running keep running.
 //   PRO_RATINGS=on           an account whose Pro ended is asked what it rates it.
 //   PRO_RATINGS_SHOW=on      /pro and the home page show the ratings.
+//   PRO_USE_LOG=on           what each Pro account's exports carried is counted, for /admin.
 
 const settingOn = (v: string | undefined): boolean => (v ?? '').trim().toLowerCase() === 'on';
 
@@ -333,8 +335,22 @@ export const giftPauseOn = (env: NodeJS.ProcessEnv = process.env): boolean => se
  */
 export const ratingsOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_RATINGS);
 export const ratingsShowOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_RATINGS_SHOW);
+/**
+ * What Pro is used for, per account (1 Dec 2026, PRO_USE_LOG=on): each export
+ * that leaves the site with Pro items, while Pro is running, is counted on the
+ * pass by item (the vertical video, the 4K poster, no mark, a Pro font...),
+ * for /admin -> Members. Counts only, never the design. Off: nothing is asked
+ * of the browser and nothing is kept (pro.ts perkUsed).
+ */
+export const useLogOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_USE_LOG);
 /** Pro's versions and the account offer show on the Post it sheet and the share dialog. */
 export const postOffersOn = (env: NodeJS.ProcessEnv = process.env): boolean => settingOn(env.PRO_POST_OFFERS);
+/**
+ * On the Post it sheet, Pro's row starts open and the fan's own tifo plays as the vertical film, with no tap
+ * (1 Dec 2026: 23 sessions saw the closed row in a week and none opened it). Only with PRO_POST_OFFERS on, and
+ * only for a visitor without Pro.
+ */
+export const postOpenOn = (env: NodeJS.ProcessEnv = process.env): boolean => postOffersOn(env) && settingOn(env.PRO_POST_OPEN);
 
 // --------------------------------------------------------------- periods ---
 

@@ -22,6 +22,11 @@
  *     Google in one tap and email beside it. The tifo is kept in this browser
  *     first and moved to the account after, so nothing is lost either way.
  *
+ *   With PRO_POST_OPEN (1 Dec 2026: 23 sessions saw the closed row in a week,
+ *   none opened it) the row starts open for a visitor without Pro, and the
+ *   preview plays by itself when the fan scrolls to it. Not under reduced
+ *   motion or data saving: there the row is open and the play button waits.
+ *
  *   No timer, nothing pre-ticked, nothing hidden or made worse: the picture's
  *   own buttons do what they always did. The blue button stays the sheet's
  *   own (Post it…); everything here is gold-tinted or quiet.
@@ -58,6 +63,9 @@ export interface PostProContext {
 }
 
 const revealNow = (): RevealId => ((document.getElementById('reveal-preset') as HTMLSelectElement | null)?.value || 'sweep') as RevealId;
+
+/** PRO_POST_OPEN: how long after the play button comes into view the preview starts by itself. */
+const AUTOPLAY_AFTER_MS = 700;
 
 /** The three Pro versions, as the row lists them. */
 const VERSIONS = ['pp2.v', 'pp2.hd', 'pp2.poster'] as const;
@@ -138,6 +146,7 @@ export function mountPostPro(ctx: PostProContext): void {
   if (!running) offerSeen(ctx.place);
 
   let built = false;
+  let play: () => Promise<void> = async () => {};
   const build = (): void => {
     if (built) return;
     built = true;
@@ -205,10 +214,12 @@ export function mountPostPro(ctx: PostProContext): void {
     });
     const see = body.querySelector('[data-act="see"]') as HTMLButtonElement;
     const note = body.querySelector('.pp2-see .pp2-note') as HTMLElement;
-    see.addEventListener('click', async () => {
+    play = async (): Promise<void> => {
+      if (see.disabled) return;
       see.disabled = true;
       note.textContent = t('pp2.seeing');
       // The fan's own tifo as the vertical film: small, short of full size, and with the mark. Free to look at.
+      body.querySelector('.pp2-film')?.remove();
       const canvas = document.createElement('canvas');
       canvas.className = 'pp2-film';
       canvas.setAttribute('role', 'img');
@@ -224,7 +235,8 @@ export function mountPostPro(ctx: PostProContext): void {
         note.textContent = t('pp2.seeFail');
       }
       see.disabled = false;
-    });
+    };
+    see.addEventListener('click', () => void play());
   };
   sum.addEventListener('click', () => {
     const open = body.hidden;
@@ -233,6 +245,26 @@ export function mountPostPro(ctx: PostProContext): void {
     sum.setAttribute('aria-expanded', String(open));
     if (open) body.scrollIntoView({ block: 'nearest' });
   });
+  // PRO_POST_OPEN: the row starts open for a visitor without Pro, and their own film plays once the sheet has
+  // settled. The sheet's own buttons stay above it and first. No scroll, no focus moved.
+  if (offer.postOpen && !running) {
+    build();
+    body.hidden = false;
+    sum.setAttribute('aria-expanded', 'true');
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    // The row sits under the sheet's own buttons, often below the fold: the film is made when the fan gets to it,
+    // not behind their back. Once.
+    const seeBox = body.querySelector('.pp2-see');
+    if (!calm && seeBox && 'IntersectionObserver' in window) {
+      const io = new IntersectionObserver((hits) => {
+        if (!hits.some((h) => h.isIntersecting)) return;
+        io.disconnect();
+        window.setTimeout(() => { if (wrap.isConnected && !body.hidden) void play(); }, AUTOPLAY_AFTER_MS);
+      }, { threshold: 0.6 });
+      io.observe(seeBox);
+    }
+  }
 }
 
 /**

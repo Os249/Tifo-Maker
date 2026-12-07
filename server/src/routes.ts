@@ -47,7 +47,7 @@ import { registerKitRoutes } from './kitRoutes';
 import type { EventRepository } from './eventRepo';
 import { registerEventRoutes } from './eventRoutes';
 import { cutoutConfigured } from './cutout';
-import { OFFER, autoGiftOn, giftMailsOn, giftPauseOn, liveFor, proMode, ratingsOn, threePlansOn } from './proPlan';
+import { OFFER, autoGiftOn, giftMailsOn, giftPauseOn, liveFor, proMode, ratingsOn, threePlansOn, useLogOn } from './proPlan';
 import { GIFT_MAILS_PER_DAY, GiftMailService } from './proGift';
 import { giftEmail } from './proGiftMail';
 import type { GiftMailKind } from './proRepo';
@@ -3446,6 +3446,7 @@ export async function buildApp(
     let price: Awaited<ReturnType<ProRepository['priceAnswer']>> = null;
     // What they rated Pro once it ended, and their words.
     let rating: Awaited<ReturnType<ProRepository['rating']>> = null;
+    let perks: Record<string, number> = {};
     const fr = options.launch ? await options.launch.founder(userId).catch(() => null) : null;
     const founder = fr
       ? {
@@ -3464,6 +3465,7 @@ export async function buildApp(
       orders = payService ? await payService.repo.recentFor(userId, new Date(0)) : [];
       renewal = payService ? await payService.repo.subFor(userId) : null;
       rating = proService ? await proService.repo.rating(userId) : null;
+      perks = proService ? await proService.repo.perksOf(userId) : {};
       [user, designs, passes, gift, price] = await Promise.all([
         accountOf(req, userId),
         repo.listByOwner(userId),
@@ -3498,6 +3500,8 @@ export async function buildApp(
         credit,
         priceAnswer: price ? { amount: price.amount, currency: price.currency, comment: price.comment, wontPay: price.wontPay, at: price.updatedAt } : null,
         rating: rating?.stars ? { stars: rating.stars, comment: rating.comment, mayBeShownWithMyName: !!rating.showOkAt, shownOnTheSite: !!rating.approvedAt, at: rating.ratedAt } : null,
+        // How many exports used each Pro feature, over every pass (PRO_USE_LOG). Null when nothing was counted.
+        exportsByProFeature: Object.keys(perks).length ? perks : null,
         // The launch (proLaunch.ts): whether this account was a founder, what became of its one email, and
         // whether it asked for no such emails. Null for everyone else.
         founder,
@@ -5821,6 +5825,7 @@ export async function buildApp(
           year: yp?.on ? { price: yp.halalas, days: yp.days } : null,
           gift: proMode() === 'on' && autoGiftOn() ? { days: OFFER.gift.days, mails: giftMailsOn(), paused: giftPauseOn() } : null,
           rating: proMode() === 'on' && ratingsOn(),
+          useLog: proMode() === 'on' && useLogOn(),
         });
       };
       for (const [lang, raw] of pagesOf('legal.html', legalRaw, '/legal')) {

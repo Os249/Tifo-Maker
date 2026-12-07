@@ -1529,6 +1529,8 @@ export interface PayLegalMore {
   gift?: { days: number; mails: boolean; paused?: boolean } | null;
   /** Accounts are asked what they rate Pro when it ends (PRO_RATINGS): <template data-pay="rating"> says what is kept. */
   rating?: boolean;
+  /** What Pro is used for is counted per account (PRO_USE_LOG): <template data-pay="uselog">. */
+  useLog?: boolean;
 }
 
 export function payLegal(html: string, onSale: boolean, renew = false, more: PayLegalMore = {}): string {
@@ -1559,6 +1561,7 @@ export function payLegal(html: string, onSale: boolean, renew = false, more: Pay
   out = keep(out, 'gift', !!gift);
   out = keep(out, 'giftterms', !!gift && !gift.paused);
   out = keep(out, 'rating', more.rating === true);
+  out = keep(out, 'uselog', more.useLog === true);
   out = keep(out, 'giftmail', !!gift?.mails);
   if (gift) out = out.replace(/\{\{giftDays\}\}/g, String(gift.days));
   if (l) {
