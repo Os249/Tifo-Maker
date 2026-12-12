@@ -93,7 +93,7 @@ const page = async (token, { lang = 'en', w = 1440, h = 900, scheme = 'light' } 
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, ...(w < 600 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   await ctx.addInitScript(([tok, lang]) => {
     try {
-      const keys = { tifo_consent_v1: 'essential', tifo_lang_v1: lang, tifo_guide_v1: 'done', tifo_news_banners_v1: '1', tifo_news_leagues_v2: '1', tifo_price_ask_v1: '{"n":2,"until":0}', tifo_post_nudge_v1: '1' };
+      const keys = { tifo_consent_v1: 'essential', tifo_lang_v1: lang, tifo_guide_v1: 'done', tifo_news_banners_v1: '1', tifo_news_leagues_v2: '1', tifo_news_grounds_v1: '1', tifo_price_ask_v1: '{"n":2,"until":0}', tifo_post_nudge_v1: '1' };
       for (const [k, v] of Object.entries(keys)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
       if (tok) localStorage.setItem('tifo_token_v1', tok);
     } catch { /* */ }

@@ -37,6 +37,8 @@ const GROUNDS = [
   ['tabuk-stadium-12k-rb', 14774, 'King Khalid Sport City Stadium (Tabuk)', 'ملعب مدينة الملك خالد الرياضية (تبوك)'],
   ['alhazem-stadium-8k-rb', 4753, 'Al-Hazem Club Stadium (Ar Rass)', 'ملعب نادي الحزم (الرس)'],
   ['majmaah-stadium-7k-rb', 6604, "Al-Majma'ah Sports City Stadium", 'ملعب مدينة المجمعة الرياضية'],
+  ['aramco-stadium-47k', 44005, 'Aramco Stadium (Khobar)', 'ملعب أرامكو (الخبر)'],
+  ['hail-stadium-12k', 9599, "Prince Abdulaziz bin Musa'ed Stadium (Hail)", 'ملعب مدينة الأمير عبدالعزيز بن مساعد الرياضية (حائل)'],
   ['pfbf-stadium-22k-rb', 22948, 'Prince Faisal bin Fahd Stadium (Riyadh)', 'ملعب الأمير فيصل بن فهد (الرياض)'],
 ];
 const OLD_ID = 'community-alawwal-park-25k';
@@ -57,7 +59,7 @@ const check = (name, ok, extra = '') => {
 const LS = (lang = 'en') => [
   { name: 'tifo_lang_v1', value: lang },
   { name: 'tifo_onboarded_v1', value: '1' },
-  { name: 'tifo_news_banners_v1', value: '1' }, { name: 'tifo_news_leagues_v2', value: '1' }, { name: 'tifo_price_ask_v1', value: '{"n":2,"until":0}' }, { name: 'tifo_guide_v1', value: 'done' },
+  { name: 'tifo_news_banners_v1', value: '1' }, { name: 'tifo_news_leagues_v2', value: '1' }, { name: 'tifo_news_grounds_v1', value: '1' }, { name: 'tifo_price_ask_v1', value: '{"n":2,"until":0}' }, { name: 'tifo_guide_v1', value: 'done' },
   { name: 'tifo_banner_tour_v1', value: '1' },
   { name: 'mds_seen_intro', value: '1' },
   { name: 'mds_sound_v2', value: JSON.stringify({ on: false }) },

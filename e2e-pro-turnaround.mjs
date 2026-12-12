@@ -130,7 +130,7 @@ const page = async (token, { lang = 'en', w = 1440, h = 900, scheme = 'light', c
     try {
       const keys = { tifo_consent_v1: consent, tifo_lang_v1: lang };
       if (seen) Object.assign(keys, {
-        tifo_guide_v1: 'done', tifo_view_v1: '3d', tifo_news_banners_v1: '1', tifo_news_leagues_v2: '1', tifo_price_ask_v1: '{"n":2,"until":0}', tifo_post_nudge_v1: '1',
+        tifo_guide_v1: 'done', tifo_view_v1: '3d', tifo_news_banners_v1: '1', tifo_news_leagues_v2: '1', tifo_news_grounds_v1: '1', tifo_price_ask_v1: '{"n":2,"until":0}', tifo_post_nudge_v1: '1',
       });
       for (const [k, v] of Object.entries(keys)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
       if (tok) localStorage.setItem('tifo_token_v1', tok);

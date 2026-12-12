@@ -1471,8 +1471,9 @@ async function main(): Promise<void> {
 
   // News, once each, to everyone who opens the editor — after any tour, never
   // on top of one, and one card per visit: the
-  // league stadiums first (leaguesNews.ts), "Banners are here" on a later
-  // visit for whoever has not seen it (whatsNew.ts).
+  // league stadiums first (leaguesNews.ts), then the two new grounds
+  // (groundsNews.ts), then "Banners are here" (whatsNew.ts), each on a
+  // later visit for whoever has not seen it.
   //
   // Not on someone's first visit, and not while a project is being started:
   // news is what changed since last time, and a first-timer has no last time
@@ -1482,7 +1483,7 @@ async function main(): Promise<void> {
   let firstVisit = false;
   try {
     firstVisit = localStorage.getItem('tifo_onboarded_v1') !== '1';
-    if (firstVisit) for (const k of ['tifo_onboarded_v1', 'tifo_news_leagues_v2', 'tifo_news_banners_v1']) localStorage.setItem(k, '1');
+    if (firstVisit) for (const k of ['tifo_onboarded_v1', 'tifo_news_leagues_v2', 'tifo_news_grounds_v1', 'tifo_news_banners_v1']) localStorage.setItem(k, '1');
   } catch {
     /* storage blocked: the news modules treat that as seen too */
   }
@@ -1498,26 +1499,33 @@ async function main(): Promise<void> {
   if (!isNew && !firstVisit) void priceAsk.then((asking) => asking ? undefined : import('./ui/leaguesNews')).then((news) => {
     if (!news) return;
     const { leaguesNewsSeen, offerLeaguesNews } = news;
+    const openStadiums = (league: string | null): void => {
+      // The stadium list lives with the seat view's panel.
+      if (currentView === 'banner') void setView('2d');
+      if (document.body.classList.contains('m-shell')) {
+        document.dispatchEvent(new CustomEvent('tifo:open-stadium'));
+      } else {
+        const rail = document.getElementById('rail-stadium');
+        if (rail && !rail.classList.contains('menu-active')) rail.click();
+      }
+      requestAnimationFrame(() => document.dispatchEvent(new CustomEvent('tifo:stadium-league', { detail: league ?? '' })));
+    };
     if (!leaguesNewsSeen()) {
-      offerLeaguesNews({
-        openStadiums: (league) => {
-          // The stadium list lives with the seat view's panel.
-          if (currentView === 'banner') void setView('2d');
-          if (document.body.classList.contains('m-shell')) {
-            document.dispatchEvent(new CustomEvent('tifo:open-stadium'));
-          } else {
-            const rail = document.getElementById('rail-stadium');
-            if (rail && !rail.classList.contains('menu-active')) rail.click();
-          }
-          requestAnimationFrame(() => document.dispatchEvent(new CustomEvent('tifo:stadium-league', { detail: league ?? '' })));
-        },
-      });
+      // Its Saudi tile has the two new grounds: whoever sees it is not told again.
+      void import('./ui/groundsNews').then(({ markGroundsNewsSeen }) => markGroundsNewsSeen());
+      offerLeaguesNews({ openStadiums });
       return;
     }
-    void import('./ui/whatsNew').then(({ offerWhatsNew }) => offerWhatsNew({
-      onTry: () => void setView('banner'),
-      inBanner: () => currentView === 'banner',
-    }));
+    void import('./ui/groundsNews').then(({ groundsNewsSeen, offerGroundsNews }) => {
+      if (!groundsNewsSeen()) {
+        offerGroundsNews({ openStadiums });
+        return;
+      }
+      void import('./ui/whatsNew').then(({ offerWhatsNew }) => offerWhatsNew({
+        onTry: () => void setView('banner'),
+        inBanner: () => currentView === 'banner',
+      }));
+    });
   });
 
   window.addEventListener('keydown', (e) => {

@@ -17,6 +17,7 @@ import { DEFAULT_TEMPLATE, KOP_TEMPLATE, OVAL_TEMPLATE } from './template';
 import { realBlocksFor, registerRealBlocks } from './realBlocks';
 import { SAUDI_REAL_BLOCKS } from './realBlocksSaudi';
 import { lazyEntry } from './lazyEntry';
+import { SAUDI_2026 } from './saudiGrounds2026';
 
 // ---- built-in entries (reuse the existing template objects — no duplication) ----
 const BUILTINS: StadiumEntry[] = [
@@ -1250,6 +1251,8 @@ const COMMUNITY: StadiumEntry[] = [
     },
     meta: { name: 'Kingdom Arena (Riyadh)', source: 'builtin', country: 'Middle East', capacity: 26700, type: 'Arena', inspiredBy: "Kingdom Arena, Riyadh - Al-Hilal's fully covered indoor arena", tags: ['al-hilal', 'riyadh', 'saudi', 'arena', 'covered', 'indoor', 'kingdom', 'hilal', 'roshn', 'saudi-pro-league'] },
   },
+  // Aramco Stadium (Khobar) and the Hail stadium, December 2026 (core/saudiGrounds2026.ts).
+  ...SAUDI_2026,
 ];
 
 // Grounds rebuilt in their real blocks (core/realBlocks*.ts).

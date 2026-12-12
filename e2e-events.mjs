@@ -79,7 +79,7 @@ const makeTifo = async (u, title) => {
 
 const browser = await chromium.launch();
 const errors = [];
-const LS = { tifo_consent_v1: 'essential', tifo_guide_v1: 'done', tifo_onboarded_v1: '1', tifo_news_banners_v1: '1', tifo_news_leagues_v2: '1', tifo_price_ask_v1: '{"n":2,"until":0}' };
+const LS = { tifo_consent_v1: 'essential', tifo_guide_v1: 'done', tifo_onboarded_v1: '1', tifo_news_banners_v1: '1', tifo_news_leagues_v2: '1', tifo_news_grounds_v1: '1', tifo_price_ask_v1: '{"n":2,"until":0}' };
 const open = async ({ user = null, lang = 'en', width = 1440, height = 900, mobile = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width, height }, ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
   await ctx.addInitScript(([tok, lang, ls]) => {

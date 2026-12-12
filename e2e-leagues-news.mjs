@@ -56,7 +56,7 @@ const flag = (page, k) => page.evaluate((key) => localStorage.getItem(key), k);
 // The eight leagues, in the card's order, with their names and grounds.
 const LEAGUE_ORDER = 'saudi-pro-league,premier-league,laliga,ligue-1,super-lig,botola,algeria-ligue-1,thai-league';
 const TILES_EN = [
-  ['Roshn Saudi League', '14 stadiums'], ['Premier League', '20 stadiums'], ['LaLiga', '20 stadiums'],
+  ['Roshn Saudi League', '16 stadiums'], ['Premier League', '20 stadiums'], ['LaLiga', '20 stadiums'],
   ['Ligue 1', '6 stadiums'], ['Süper Lig', '5 stadiums'], ['Botola Pro', '4 stadiums'],
   ['Ligue 1 Mobilis (Algeria)', '5 stadiums'], ['Thai League', '3 stadiums'],
 ];
@@ -171,7 +171,7 @@ console.log('\n— in Arabic —');
   await page.click('.news-league[data-league="saudi-pro-league"]');
   await page.waitForTimeout(800);
   const rows = await listed(page);
-  check('the Saudi tile lists the fourteen Saudi league grounds', rows.length === 14 && rows.some((r) => r.includes('جوهرة') || r.includes('Jewel')), `${rows.length} rows`);
+  check('the Saudi tile lists the sixteen Saudi league grounds', rows.length === 16 && rows.some((r) => r.includes('جوهرة') || r.includes('Jewel')), `${rows.length} rows`);
   check('no page errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
 }
@@ -195,6 +195,55 @@ console.log('\n— on a phone —');
   check('the tile opens the Stadium sheet', sheet.open && sheet.hasList, JSON.stringify(sheet));
   check('on the Premier League', sheet.league === 'premier-league' && (await listed(page)).length === 20, String(sheet.league));
   await page.screenshot({ path: `${OUT}/phone-premier-sheet.png` });
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------------------
+console.log('\n— the two new grounds (Aramco, Hail), to those who answered the league card —');
+{
+  const { ctx, page, errs } = await open({ extra: [['tifo_news_leagues_v2', '1']] });
+  await page.waitForSelector('#news-card.news-grounds', { timeout: 20000 }).catch(() => null);
+  await page.waitForFunction(() => [...document.querySelectorAll('.news-league img')].every((i) => i.complete), null, { timeout: 10000 }).catch(() => {});
+  const s = await cardState(page);
+  const grounds = await page.$$eval('#news-card.news-grounds .news-league', (ts) => ts.map((t) => t.dataset.ground));
+  check('the new-grounds news shows', !!s && grounds.length > 0);
+  check('it says two new stadiums', !!s && /Two new stadiums: Aramco and Hail/.test(s.title), s?.title);
+  check('a tile for each, by name', grounds.join() === 'aramco-stadium-47k,hail-stadium-12k' && !!s && s.tiles[0].name === 'Aramco Stadium (Khobar)' && /Hail/.test(s.tiles[1].name), JSON.stringify(s?.tiles.map((t) => t.name)));
+  check('both pictures load', !!s && s.tiles.every((t) => t.loaded));
+  check('it is on screen, with 24 px targets and no sideways scroll', !!s && s.inView && s.smallest >= 24 && !s.overflow, `${s?.smallest}`);
+  check('it does not take focus from the page', !!s && !s.focusInside);
+  check('it is not remembered before it is answered', (await flag(page, 'tifo_news_grounds_v1')) === null);
+  await page.screenshot({ path: `${OUT}/desktop-grounds-en.png` });
+  await page.click('#news-try');
+  check('"Try them" puts the news away', await page.waitForSelector('#news-card', { state: 'detached', timeout: 5000 }).then(() => true, () => false));
+  check('and it is remembered', (await flag(page, 'tifo_news_grounds_v1')) === '1');
+  await page.waitForTimeout(800);
+  const rows = await listed(page);
+  check('and opens the stadium list on the Saudi league, both grounds in it',
+    (await page.$eval('#stadium-league', (e) => e.value).catch(() => null)) === 'saudi-pro-league' && rows.some((r) => r.includes('Aramco')) && rows.some((r) => r.includes('Hail')), `${rows.length} rows`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('#news-card', { timeout: 15000 }).catch(() => null);
+  const next = await page.evaluate(() => { const c = document.querySelector('#news-card'); return c ? { grounds: c.classList.contains('news-grounds'), text: c.textContent } : null; });
+  check('it does not come back, and the Banners news has its turn', !next?.grounds && /Banners are here/.test(next?.text ?? ''), next?.text?.slice(0, 60));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await ctx.close();
+}
+{
+  const { ctx, page, errs } = await open({ lang: 'ar', w: 390, h: 844, extra: [['tifo_news_leagues_v2', '1']] });
+  await page.waitForSelector('#news-card.news-grounds', { timeout: 20000 }).catch(() => null);
+  await page.waitForFunction(() => [...document.querySelectorAll('.news-league img')].every((i) => i.complete), null, { timeout: 10000 }).catch(() => {});
+  const s = await cardState(page);
+  check('on a phone in Arabic: the title is Arabic', !!s && s.title === 'ملعبين جديدين: أرامكو وحائل', s?.title);
+  check('it fits the screen, with 24 px targets', !!s && s.inView && !s.overflow && s.smallest >= 24, `${s?.smallest}`);
+  await page.screenshot({ path: `${OUT}/phone-grounds-ar.png` });
+  await page.click('.news-league[data-ground="aramco-stadium-47k"]');
+  await page.waitForTimeout(1200);
+  const sheet = await page.evaluate(() => {
+    const sh = document.querySelector('.m-sheet');
+    return { open: !!sh && sh.classList.contains('open'), league: document.querySelector('#stadium-league')?.value ?? null };
+  });
+  check('a tile opens the Stadium sheet on the Saudi league', sheet.open && sheet.league === 'saudi-pro-league', JSON.stringify(sheet));
   check('no page errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
 }
