@@ -399,8 +399,10 @@ export function mountAiPanel(deps: AiPanelDeps): AiPanelHandle {
   lockEl.style.display = 'none';
   lockEl.innerHTML = `
     <p class="hint" style="font-size:12px;color:var(--text-2);margin:0 0 8px;">🔒 The AI Designer is being rebuilt and is currently <b>admin-only</b>.</p>
-    <input type="password" id="ai-pw" placeholder="Admin password" autocomplete="off" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--line-1);border-radius:var(--r-md);background:var(--bg-1);color:var(--text-1);" />
-    <button id="ai-unlock" class="primary" style="width:100%;margin-top:8px;">Unlock AI</button>
+    <form id="ai-lock-form" autocomplete="off">
+    <input type="password" id="ai-pw" name="ai-admin-key" placeholder="Admin password" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--line-1);border-radius:var(--r-md);background:var(--bg-1);color:var(--text-1);" />
+    <button type="submit" id="ai-unlock" class="primary" style="width:100%;margin-top:8px;">Unlock AI</button>
+    </form>
     <p id="ai-unlock-msg" class="hint" style="font-size:11px;color:var(--text-3);margin:8px 0 0;"></p>`;
   section.appendChild(lockEl);
 
@@ -474,7 +476,11 @@ export function mountAiPanel(deps: AiPanelDeps): AiPanelHandle {
     for (const el of lockToggle) el.style.display = locked ? 'none' : '';
     if (locked && resultEl) resultEl.style.display = 'none';
   };
-  lockEl.querySelector('#ai-unlock')!.addEventListener('click', async () => {
+  // Its own form, and not a sign-in one ("new-password"): a password field
+  // loose in the page is paired by the browser with the text box before it,
+  // which is the stadium search, and a saved login was filled into that.
+  lockEl.querySelector('#ai-lock-form')!.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
     const pwEl = lockEl.querySelector('#ai-pw') as HTMLInputElement;
     const msgEl = lockEl.querySelector('#ai-unlock-msg') as HTMLElement;
     msgEl.textContent = 'Checking…';

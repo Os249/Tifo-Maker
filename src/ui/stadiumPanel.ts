@@ -186,6 +186,11 @@ export function mountStadiumPanel(deps: StadiumPanelDeps): StadiumPanelApi {
     filtersEl.dataset.built = '1';
     searchEl = document.createElement('input');
     searchEl.type = 'search';
+    // A search, not a login: no saved name or password belongs in it.
+    searchEl.name = 'stadium-search';
+    searchEl.autocomplete = 'off';
+    searchEl.setAttribute('data-1p-ignore', '');
+    searchEl.setAttribute('data-lpignore', 'true');
     searchEl.placeholder = t('sp.search');
     searchEl.style.cssText = INPUT_CSS;
     const grid = document.createElement('div');
