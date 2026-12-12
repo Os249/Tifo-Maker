@@ -186,7 +186,9 @@ console.log('\n--- tier split --------------------------------------------------
   // gallery makes two tiers where the rule, at 28 rows, expects one; and 48
   // of 89 with Al-Shaab, whose horseshoe and separate main stand are one
   // tier to the eye and two entries to the rule.)
-  check(right === 48, 'tier-count rule scores 48 of 89', `misses: ${misses.join('; ')}`);
+  // 49 of 91 with Aramco (a miss: its three club rows are a tier of their
+  // own) and Hail (a hit), December 2026.
+  check(right === 49, 'tier-count rule scores 49 of 91', `misses: ${misses.join('; ')}`);
 
   const st = stackTiers(50, 2);
   const stacked = st[1].baseOffset > st[0].baseOffset + st[0].rows * st[0].rowDepth

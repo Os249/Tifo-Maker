@@ -48,6 +48,7 @@ import { pyroLoudness, type AccessoryKind, type AccessoryLevel, type AccessoryLe
 import { buildJewelCrown } from './jewelCrown';
 import { buildJewel } from './jewel';
 import { buildKingdom } from './kingdom';
+import { buildAramco } from './aramco';
 import { buildGround } from './grounds';
 import { seatLookMap, type SeatLookMap } from './seatLook';
 import { buildVenueDetails, type VenueBuild } from './venue';
@@ -63,6 +64,7 @@ const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 const JEWEL_ID = 'jewel-jeddah-60k';
 /** The rebuilt Kingdom Arena. The earlier one keeps its own look. */
 const KINGDOM_ID = 'kingdom-arena-26k';
+const ARAMCO_ID = 'aramco-stadium-47k';
 import { buildAlAwwalExtras, buildKingdomArenaExtras } from './stadiumExtras';
 import { buildPitchDetail, pitchStripeTexture } from './pitchDetail';
 import { dbg } from './debug';
@@ -604,6 +606,12 @@ export class MatchDaySimulator {
       this.scene.add(jewel.object);
       this.structureObjects.push(jewel.object);
       this.disposables.push(...jewel.disposables);
+    }
+    if (baseGroundId(this.template.id) === ARAMCO_ID) {
+      const aramco = buildAramco(this.template, this.settings.shadows);
+      this.scene.add(aramco.object);
+      this.structureObjects.push(aramco.object);
+      this.disposables.push(...aramco.disposables);
     }
     if (baseGroundId(this.template.id) === KINGDOM_ID) {
       const kingdom = buildKingdom(this.template, this.settings.shadows);

@@ -45,7 +45,7 @@ export const CLUB_STARTS: ClubStart[] = [
   { id: 'shabab', en: 'Al Shabab', ar: 'الشباب', ground: 'shg-arena-14k-rb', league: 'saudi-pro-league' },
   { id: 'ettifaq', en: 'Al Ettifaq', ar: 'الاتفاق', ground: 'ego-stadium-13k-rb', league: 'saudi-pro-league' },
   { id: 'fateh', en: 'Al Fateh', ar: 'الفتح', ground: 'alfateh-stadium-12k-rb', league: 'saudi-pro-league' },
-  { id: 'qadsiah', en: 'Al Qadsiah', ar: 'القادسية', ground: 'pmbf-stadium-22k-rb', league: 'saudi-pro-league' },
+  { id: 'qadsiah', en: 'Al Qadsiah', ar: 'القادسية', ground: 'aramco-stadium-47k', league: 'saudi-pro-league' },
   { id: 'khaleej', en: 'Al Khaleej', ar: 'الخليج', ground: 'pmbf-stadium-22k-rb', league: 'saudi-pro-league' },
   { id: 'taawoun', en: 'Al Taawoun', ar: 'التعاون', ground: 'buraidah-stadium-25k-rb', league: 'saudi-pro-league' },
   { id: 'riyadh', en: 'Al Riyadh', ar: 'الرياض', ground: 'pfbf-stadium-22k-rb', league: 'saudi-pro-league' },

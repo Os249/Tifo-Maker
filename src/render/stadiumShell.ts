@@ -7,6 +7,7 @@ import { buildVenueDetailsSteps } from './simulator/venue';
 import { buildPremiumSteps } from './simulator/premium';
 import { buildJewelSteps } from './simulator/jewel';
 import { buildKingdomSteps } from './simulator/kingdom';
+import { buildAramcoSteps } from './simulator/aramco';
 import { buildJewelCrown } from './simulator/jewelCrown';
 import { buildAlAwwalExtras, buildKingdomArenaExtras } from './simulator/stadiumExtras';
 import { buildTrack } from './simulator/track';
@@ -68,6 +69,7 @@ const OLD_ALAWWAL_ID = 'community-alawwal-park-25k';
 const OLD_KINGDOM_ID = 'community-kingdom-arena-28k';
 const JEWEL_ID = 'jewel-jeddah-60k';
 const KINGDOM_ID = 'kingdom-arena-26k';
+const ARAMCO_ID = 'aramco-stadium-47k';
 
 /** Is this part of a roof? (Named by the builders that make them.) */
 function isRoofName(name: string): boolean {
@@ -537,6 +539,7 @@ export function* buildStadiumShellSteps(template: StadiumTemplate, map: SeatMap,
   lap('ground');
   yield;
   if (baseGroundId(template.id) === JEWEL_ID) raw.add((yield* buildJewelSteps(template, false)).object);
+  if (baseGroundId(template.id) === ARAMCO_ID) raw.add((yield* buildAramcoSteps(template, false)).object);
   if (baseGroundId(template.id) === KINGDOM_ID) {
     const k = (yield* buildKingdomSteps(template, false)).object;
     raw.add(k);

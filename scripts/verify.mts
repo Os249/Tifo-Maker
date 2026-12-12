@@ -2078,6 +2078,10 @@ import { buildStadium as siBuild } from '../src/core/stadiumFit';
     'tabuk-stadium-12k-rb': '14774:d1b727bf407f175d',
     'alhazem-stadium-8k-rb': '4753:aee953c5ef14b5fc',
     'majmaah-stadium-7k-rb': '6604:c76c9773d53b556c',
+    // Aramco Stadium and the Hail stadium, December 2026. Frozen at first
+    // release: re-take these only before that push.
+    'aramco-stadium-47k': '44005:9e82fb9200f1bf1f',
+    'hail-stadium-12k': '9599:e842f2e94c94341c',
     // The Premier League's grounds, October 2026. Frozen at first release:
     // re-take these only before that push.
     'anfield-61k': '60814:b2236a3bdb3a6ce4',
@@ -2765,7 +2769,7 @@ await (async () => {
     { id: 'ego-stadium-13k-rb', clubs: 'Al-Ettifaq', seats: 10891, tol: 0.065 },
     // 22,042 by the book; the 2024 drone photograph puts the front row 6 m
     // behind the track, nearer than the first build, and its blocks hold 21,341.
-    { id: 'pmbf-stadium-22k-rb', clubs: 'Al-Qadsiah, Al-Khaleej', seats: 21341, tol: 0.02 },
+    { id: 'pmbf-stadium-22k-rb', clubs: 'Al-Khaleej', seats: 21341, tol: 0.02 },
     // 11,851 listed, 12,000 numbered at the opening; StadiumDB's 11,000 is what
     // the bowl holds with its two open corners by the main stand.
     { id: 'alfateh-stadium-12k-rb', clubs: 'Al-Fateh', seats: 11000, tol: 0.02 },
@@ -2782,6 +2786,14 @@ await (async () => {
     { id: 'alhazem-stadium-8k-rb', clubs: 'Al-Hazem, Al-Kholood', seats: 4750, tol: 0.02 },
     // 6,844 for 2026-27, of which 578 are kept empty.
     { id: 'majmaah-stadium-7k-rb', clubs: 'Al-Fayha, Al-Faisaly', seats: 6844, tol: 0.04 },
+    // 47,000 by the book. The rows are read off the opening photographs, not
+    // counted (24 below, 3 on the box level, 22 above), and the boxes' own
+    // seats are not drawn: 44,005. The lower tier is the least sure.
+    { id: 'aramco-stadium-47k', clubs: 'Al-Qadsiah', seats: 44000, tol: 0.02 },
+    // 12,000 by the book. The stands as the 2025 drone photograph and the
+    // mapped outlines have them (a 150 m main stand of 6 + 14 rows, a
+    // horseshoe of 8) hold 9,599 at 0.48 m a seat; the seat width is the unknown.
+    { id: 'hail-stadium-12k', clubs: 'Al-Tai, Al-Jabalain', seats: 9599, tol: 0.02 },
   ];
   await leagueGrounds('saudi league', 'saudi-pro-league', GROUNDS, (i18nSrc, fails) => {
     // The earlier Al-Awwal is still there for designs saved on it, and named as such.
