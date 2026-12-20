@@ -1,4 +1,20 @@
-# Tifo Maker — Phase 1 + 2 engine
+# Tifo Maker
+
+Design a stadium tifo, the giant picture fans hold up in the stands, seat by seat. Then
+see it draped over a 3D stadium before match day. Live at **[tifomaker.org](https://tifomaker.org)**.
+
+Made by Osamh Alsharekh ([OS99 Games](https://os99games.com)).
+
+**Built with:** TypeScript, Vite, PixiJS and Three.js in the browser; Node.js, Fastify and
+PostgreSQL on the server; Playwright for end-to-end tests. Deployed on Railway.
+
+- **Seat-by-seat editor** for stadiums of 60,000+ seats, with layers, undo and real stand layouts.
+- **3D stadium preview** of the design in the stands, including real Saudi and world stadiums.
+- **Accounts, a public gallery and Pro plans**, in English and Arabic.
+
+To run it on your own computer, see [Run it](#run-it). To deploy it, see [DEPLOY.md](./DEPLOY.md).
+
+## How the engine works
 
 Design stadium tifos seat by seat, then preview them draped over the bowl. This covers
 Phases 1 and 2 of the technical blueprint: a 60,000-seat 2D editor engine (data

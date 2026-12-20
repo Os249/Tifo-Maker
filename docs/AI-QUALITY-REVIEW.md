@@ -40,7 +40,7 @@ through the image quantizer. All of that is sound and worth keeping.
    character style suffix the model mostly cannot read, nearest-colour quantization
    into a hue palette, a border flood-fill cut-out, and the user's whole brief pasted
    into the image prompt. The result is the yellow blob face in
-   `Claude outputs/portrait-after.png`.
+   `portrait-after.png` (a screenshot no longer kept in the repo).
 4. **One template, taught four times.** The few-shot gallery is four designs with
    the same shape (hero on one end, words on the other, pattern on the sides), so
    that is what comes back. Regenerate returns the identical cached design for 30
@@ -115,7 +115,7 @@ the first thing to remove (an async job, section 5, phase 1).
 
 The exemplars and the offline designs rendered as seats (unrolled stands, two
 strips per bowl) are in the harness output; a few observations from them and
-from the stadium renders in `Claude outputs/`:
+from the stadium renders (screenshots no longer kept in the repo):
 
 - Every design is the same composition: a field, a symbol or word on one end, a
   word on the other end, hoops or chevrons on the sides. `v1-hilal-bowl.png`,

@@ -40,3 +40,7 @@ scratch-aerial/
 audit-snapshot.json
 # tsx writes its compile cache here when TEMP is unset in a script (the path becomes the word "undefined").
 undefined/
+
+# Scratch folders for screenshots and agent hand-overs: keep them on your PC, out of the repo
+Claude outputs/
+_katmp/
