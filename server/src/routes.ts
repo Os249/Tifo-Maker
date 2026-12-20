@@ -1623,7 +1623,7 @@ export async function buildApp(
       : undefined;
   const payBase = (options.publicUrl || CANONICAL_ORIGIN).replace(/\/+$/, '');
   /** Where sales questions go, and where the owner hears of a refund request. */
-  const PAY_CONTACT = 'osamah9070@gmail.com';
+  const PAY_CONTACT = 'osamh@os99games.com';
   /**
    * Apple Pay's domain file (payments v2). Moyasar gives it out when the
    * domain is added in its dashboard (Settings -> Apple Pay Domains ->

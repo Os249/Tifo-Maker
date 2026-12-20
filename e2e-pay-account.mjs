@@ -26,7 +26,7 @@ const OFF = `http://127.0.0.1:${PORT_OFF}`;
 const ADMIN_PW = 'e2e account admin password';
 const HOOK_SECRET = 'e2e-webhook-secret-of-some-length';
 const PK = 'pk_test_FAKEfake1234';
-const OWNER = 'osamah9070@gmail.com';
+const OWNER = 'osamh@os99games.com';
 const out = [];
 
 const moyasar = fakeMoyasar();

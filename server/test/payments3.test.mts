@@ -742,7 +742,7 @@ const restore = setEnv(ALL_OFF);
   const boss = (method: 'GET' | 'POST', url: string, payload?: object) => app.inject({ method, url, headers: asBoss, ...(payload ? { payload } : {}) });
   const proOf = async (token: string) => (await get('/api/pro', token)).json() as Record<string, any>;
   const mailTo = (who: string, re: RegExp) => outbox.sent.filter((m) => m.to === who && re.test(m.subject));
-  const OWNER = 'osamah9070@gmail.com';
+  const OWNER = 'osamh@os99games.com';
 
   // --- everything off: nothing new exists for anyone.
   {

@@ -72,7 +72,7 @@ has ever bought anything:
 ## Refund requests
 
 A request is **not** a refund. It is recorded (one per order, ever), you get
-an email at osamah9070@gmail.com, and the fan gets one saying it arrived and
+an email at osamh@os99games.com, and the fan gets one saying it arrived and
 that they will hear within 3 working days. Pro stays on meanwhile.
 
 /admin → Pro → **Refund requests** lists them, the waiting ones first, with
