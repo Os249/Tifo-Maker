@@ -44,7 +44,7 @@ is the short version and the workflow.
 - Browser memory keys: `tifo_guide_v1`, `tifo_view_v1`, `tifo_dock_v1`,
   `tifo_folds_v1`, `tifo_ai_view_v1`, `tifo_ai_intent_v1`.
 - Funnel events: `src/net/analytics.ts`, `FUNNEL_STEPS` in
-  `server/src/routes.ts`, labels in `server/src/adminPage.ts` (all three).
+  `server/src/routes.ts`, labels in `server/src/admin/client/funnel.ts` (all three).
 
 ## Workflow
 

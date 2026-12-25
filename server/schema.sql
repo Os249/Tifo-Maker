@@ -452,6 +452,12 @@ CREATE TABLE IF NOT EXISTS visits_daily (
   visitors INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS visits_human_idx ON visits (created_at DESC) WHERE NOT is_bot;
+-- For /admin's day view (server/src/dayStats.ts, 25 December 2026). bot_name is
+-- a coarse name for an automated client ("Google", "Scripts"), never set for a
+-- person; bots is how many different ones a UTC day had, kept like visitors
+-- before the day's keys go. NULL on rows from before: not recorded.
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS bot_name TEXT;
+ALTER TABLE visits_daily ADD COLUMN IF NOT EXISTS bots INTEGER;
 
 -- ---------------------------------------------------------------------------
 -- Filter facets (see src/core/facets.ts).

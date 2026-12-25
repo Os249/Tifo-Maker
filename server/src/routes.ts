@@ -55,7 +55,7 @@ import type { GiftMailKind } from './proRepo';
 import { stadiumPlan } from './stadiumPlan';
 import { emailHealth, type EmailSender } from './email';
 import { button, codeBox, layoutEmail, para, smallPrint, textFooter } from './emailLayout';
-import { clientKey, proxyModeFrom, trustProxyFor, viaCloudflare } from './proxyTrust';
+import { clientKey, cloudflareClient, proxyModeFrom, trustProxyFor, viaCloudflare } from './proxyTrust';
 import { RESET_TO_ADDRESS, SendBudget, VERIFY_BY_ACCOUNT, VERIFY_TO_ADDRESS } from './sendBudget';
 import { stripImageMetadata } from './imageMeta';
 import { attachSecurityMonitor, maskEmail, type SocMonitor } from './soc';
@@ -70,6 +70,8 @@ import { isFeedbackKind, type FeedbackContext, type FeedbackRepository } from '.
 import { CURSOR_MAX_CHARS, feedScope, openCursor, randomCursorKey, sealCursor, type FeedPosition } from './feedCursor';
 import { ADMIN_WINDOW_MAX_DAYS } from './retention';
 import { adminHtml, ADMIN_JS, ADMIN_UNLOCK_JS } from './adminPage';
+import { registerDayRoutes } from './dayRoutes';
+import { DayStats, MemoryDayStore, type DayStore } from './dayStats';
 import { heroPages, pickHeroPage } from './landingHero';
 import { HERO_GROUND_KEYS } from '../../src/heroGrounds';
 import HERO_TIFOS from '../../src/data/heroTifos.json';
@@ -361,6 +363,8 @@ export interface AppOptions {
   stats?: AdminStatsRepository;
   /** Optional cookieless traffic-source store. When present, /api/admin/traffic is enabled. */
   traffic?: TrafficRepository;
+  /** Everything else /admin's calendar counts by day (dayStats.ts). Left out, the days show page views only. */
+  dayStore?: DayStore;
   /** Optional in-product bug/idea store. When present, /api/feedback is enabled. */
   feedback?: FeedbackRepository;
   /** Transactional email sender (verification, password reset). When absent, emails are skipped. */
@@ -501,12 +505,27 @@ export async function buildApp(
     throw new Error(`ORIGIN_SECRET must be at least ${ORIGIN_SECRET_MIN} characters`);
   }
   const originKey = originSecret ? createHash('sha256').update(originSecret).digest() : null;
+  /** Requests that proved they came through this site's Cloudflare, and the answer for each request seen. */
+  const originAnswers = new WeakMap<FastifyRequest, boolean>();
   const fromOrigin = (req: FastifyRequest): boolean => {
     if (!originKey) return true;
+    const before = originAnswers.get(req);
+    if (before !== undefined) return before;
     const given = req.headers['x-origin-secret'];
     delete req.headers['x-origin-secret'];
-    return typeof given === 'string' && timingSafeEqual(createHash('sha256').update(given).digest(), originKey);
+    const ok = typeof given === 'string' && timingSafeEqual(createHash('sha256').update(given).digest(), originKey);
+    originAnswers.set(req, ok);
+    // Proven to come through our Cloudflare: its word on who the visitor is
+    // counts (cloudflareClient in proxyTrust.ts says why, and why nothing less
+    // than the secret will do). Every reader of req.ip (rate limits, visitor
+    // counts, the security log, the request log) sees the same address.
+    const visitor = ok && proxyMode.kind === 'cloudflare' ? cloudflareClient(req.headers['cf-connecting-ip']) : undefined;
+    if (visitor) Object.defineProperty(req, 'ip', { value: visitor, configurable: true, enumerable: true });
+    return ok;
   };
+  /** Are Cloudflare's own headers (the country) Cloudflare's, or just text the caller sent? */
+  const cloudflareSpoke = (req: FastifyRequest): boolean =>
+    (proxyMode.kind === 'cloudflare' && !!originKey && originAnswers.get(req) === true) || viaCloudflare(proxyMode, req.headers['x-forwarded-for']);
   /** When a request last arrived with Cloudflare's headers while TRUST_PROXY is not cloudflare (P2.2). */
   let cloudflareSeenAt: number | null = null;
   let cloudflareLoggedAt = 0;
@@ -514,7 +533,8 @@ export async function buildApp(
   /** Set once the limiter is registered (below), when it is on. */
   let frameworkErrorLimit: ReturnType<FastifyInstance['rateLimit']> | null = null;
   const answerFrameworkError = async (err: { statusCode?: number }, req: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    // No hook runs for these, so the request's one log line is asked for here.
+    // No hook runs for these: who is asking first, then the request's one log line.
+    fromOrigin(req);
     if (options.logger) watchResponse(req, reply);
     try {
       securityHeaders(req.raw, reply.raw, () => {});
@@ -539,8 +559,16 @@ export async function buildApp(
     const seen = options.onRoute;
     app.addHook('onRoute', (r) => seen({ method: r.method, url: r.url }));
   }
-  // The first hook of all, so a request refused by any later one (a rate
-  // limit, a 404) still gets its line.
+  // Before anything else reads req.ip: who is this? (fromOrigin, above.) It
+  // refuses nothing: the lock itself is further down.
+  if (originKey) {
+    app.addHook('onRequest', (req, _reply, done) => {
+      fromOrigin(req);
+      done();
+    });
+  }
+  // The first hook that does anything, so a request refused by any later one (a
+  // rate limit, a 404) still gets its line.
   if (options.logger) {
     app.addHook('onRequest', (req, reply, done) => {
       watchResponse(req, reply);
@@ -821,9 +849,9 @@ export async function buildApp(
   // logs. Noticed here, said in the log at most once a minute and on the
   // posture panel, as a check: anyone can send these headers, so it may be
   // nothing (the advice says both). Only the headers' presence is looked at:
-  // CF-Connecting-IP is never used for anything (a caller reaching Railway
-  // directly can write it), and the address still comes only from
-  // TRUST_PROXY's rules.
+  // CF-Connecting-IP is believed only next to the origin secret in cloudflare
+  // mode (a caller reaching Railway directly can write it), and here the
+  // address still comes only from TRUST_PROXY's rules.
   if (proxyMode.kind !== 'cloudflare') {
     app.addHook('onRequest', (req, _reply, done) => {
       if (req.headers['cf-ray'] !== undefined || req.headers['cf-connecting-ip'] !== undefined) {
@@ -1398,7 +1426,7 @@ export async function buildApp(
             acceptLanguage: one(h['accept-language']),
             // Cloudflare's country header, believed only when the request really
             // came through Cloudflare; otherwise it is just text the caller sent.
-            country: viaCloudflare(proxyMode, h['x-forwarded-for']) ? one(h['cf-ipcountry']) : undefined,
+            country: cloudflareSpoke(req) ? one(h['cf-ipcountry']) : undefined,
           }),
         );
       } catch {
@@ -2059,6 +2087,7 @@ export async function buildApp(
       return reply.send(await stats.overview());
     });
   }
+  registerDayRoutes(app, { adminAccess, stats: new DayStats(options.traffic ?? null, options.dayStore ?? new MemoryDayStore()) });
   // The dashboard shell + its ES module. CSP forbids inline <script> and
   // cross-origin CDNs, so the JS is served from our own origin and all charts are
   // hand-drawn SVG (no external libraries). Registered before the SPA fallback so

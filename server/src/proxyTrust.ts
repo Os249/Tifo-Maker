@@ -98,6 +98,31 @@ export function viaCloudflare(mode: ProxyMode, xForwardedFor: string | string[] 
 }
 
 /**
+ * The visitor's address as Cloudflare states it (CF-Connecting-IP), or
+ * undefined when the header is missing or is not exactly one address.
+ *
+ * ONLY for a request that carried the right ORIGIN_SECRET. The secret is added
+ * by this site's own Cloudflare zone and known to nobody else, so it proves the
+ * request came through Cloudflare, and Cloudflare writes CF-Connecting-IP
+ * itself over anything the caller put there. On any other request the header is
+ * text a stranger typed, and believing it would hand every caller a fresh
+ * address, and a fresh set of sign-in attempts, per request.
+ *
+ * Why X-Forwarded-For is not enough (found December 2026): the last entry is
+ * meant to be the address that connected to Railway, a Cloudflare one. Railway
+ * now puts an address of its own network there. That is not Cloudflare's, so
+ * the walk stopped at it and everybody arriving by the same Railway machine was
+ * one client: one shared set of sign-in attempts, one "visitor". Trusting that
+ * hop blindly instead would let a caller who finds a path with one hop fewer
+ * choose its own address, so the proof is the secret and not a count of hops.
+ */
+export function cloudflareClient(connectingIp: string | string[] | undefined): string | undefined {
+  if (typeof connectingIp !== 'string') return undefined;
+  const a = connectingIp.trim();
+  return isIP(a) ? a : undefined;
+}
+
+/**
  * The "one client" an address stands for, for every per-address count.
  *
  * An IPv6 connection does not come from one address but from a block of them:

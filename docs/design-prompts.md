@@ -159,7 +159,7 @@ the server (server/src/routes.ts), beside the password and Google:
 ## An admin panel
 
 ```text
-Add a panel to /admin (server/src/adminPage.ts) for <the metric>:
+Add a panel to /admin (docs/admin.md says where) for <the metric>:
 - Read from the existing stats repositories; no new tracking without
   consent.
 - Numbers as tabular numerals with the period they cover and when they were

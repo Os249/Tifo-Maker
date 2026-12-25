@@ -74,6 +74,47 @@ export interface VisitInput {
   lang: string | null;
   country: string | null;
   isBot: boolean;
+  /** Which automated client, as a coarse name ("Google", "Scripts"); null for a person, or a row from before 25 Dec 2026. */
+  botName?: string | null;
+}
+
+/**
+ * One day's traffic, for /admin's calendar (dayStats.ts).
+ *
+ * `views` and `bots` are requests, counted midnight to midnight in Riyadh.
+ * `visitors` and `botVisitors` are different clients, and can only be counted
+ * on the UTC day (03:00 to 03:00 in Riyadh): the key that tells one from
+ * another is new each UTC day and gone two days later. null: not recorded,
+ * which is never the same as 0.
+ */
+export interface TrafficDay {
+  day: string;
+  views: number;
+  bots: number;
+  visitors: number | null;
+  botVisitors: number | null;
+}
+
+/** Everything the visits table can still say about one Riyadh day. */
+export interface TrafficDayDetail {
+  hourly: { hour: number; views: number; bots: number }[];
+  sources: Bucket[];
+  referrers: Bucket[];
+  campaigns: Bucket[];
+  shared: Bucket[];
+  pages: Bucket[];
+  devices: Bucket[];
+  browsers: Bucket[];
+  languages: Bucket[];
+  countries: Bucket[];
+  /** Requests by automated client; rows from before the name was kept are under "". */
+  botNames: { key: string; visits: number }[];
+}
+
+/** A stretch with no request of any kind, people or bots: the site or its database was probably down. */
+export interface Silence {
+  from: string;
+  to: string;
 }
 
 export interface Bucket {
@@ -117,6 +158,14 @@ export interface TrafficRepository {
   summary(days: number): Promise<TrafficSummary>;
   /** Strip visitor keys past the anonymisation window and drop rows past retention. */
   purge(): Promise<void>;
+  /** Riyadh days `from` to `to`, both included. Only days with something in them are returned. Throws when it cannot be read. */
+  perDay(from: string, to: string): Promise<TrafficDay[]>;
+  /** One Riyadh day, broken down. Throws when it cannot be read. */
+  oneDay(day: string): Promise<TrafficDayDetail>;
+  /** When the first page view still kept was recorded, ISO; null when there is none. */
+  firstAt(): Promise<string | null>;
+  /** Stretches of at least `minHours` with nothing recorded at all, touching the days `from` to `to`. */
+  silences(from: string, to: string, minHours: number): Promise<Silence[]>;
 }
 
 /** One page view as it waits to be written: buildVisit's output and when it happened. */
@@ -224,6 +273,24 @@ export class BatchedTrafficRepository implements TrafficRepository {
     return this.inner.purge();
   }
 
+  async perDay(from: string, to: string): Promise<TrafficDay[]> {
+    await this.flush();
+    return this.inner.perDay(from, to);
+  }
+
+  async oneDay(day: string): Promise<TrafficDayDetail> {
+    await this.flush();
+    return this.inner.oneDay(day);
+  }
+
+  firstAt(): Promise<string | null> {
+    return this.inner.firstAt();
+  }
+
+  silences(from: string, to: string, minHours: number): Promise<Silence[]> {
+    return this.inner.silences(from, to, minHours);
+  }
+
   /** Stop the timer and write what is left, waiting at most `limitMs`. */
   async close(limitMs = 2_000): Promise<void> {
     if (this.timer) clearInterval(this.timer);
@@ -322,6 +389,45 @@ const BOT_UA =
 export function isBotUa(ua: string): boolean {
   if (!ua || ua.length < 12) return true; // no/short UA is a script, not a browser
   return BOT_UA.test(ua);
+}
+
+/**
+ * Which automated client, in words the owner knows. Kept for bots only, so it
+ * says nothing about a person; the user-agent itself is still never stored.
+ * First match wins, so the specific names come before the general ones.
+ */
+const BOT_NAMES: [RegExp, string][] = [
+  [/gptbot|chatgpt-user|oai-searchbot|openai/i, 'ChatGPT (OpenAI)'],
+  [/claude-?(bot|user|web|searchbot)|anthropic/i, 'Claude (Anthropic)'],
+  [/perplexity/i, 'Perplexity'],
+  [/google/i, 'Google'],
+  [/bingbot|bingpreview|msnbot|adidxbot/i, 'Bing'],
+  [/applebot/i, 'Apple'],
+  [/amazonbot/i, 'Amazon'],
+  [/duckduck/i, 'DuckDuckGo'],
+  [/yandex/i, 'Yandex'],
+  [/baidu/i, 'Baidu'],
+  [/petalbot/i, 'Huawei Petal'],
+  [/bytespider|tiktokspider/i, 'TikTok (ByteDance)'],
+  [/ccbot/i, 'Common Crawl'],
+  [/facebookexternalhit|meta-external|facebookcatalog|facebookbot/i, 'Facebook and Instagram'],
+  [/whatsapp/i, 'WhatsApp link preview'],
+  [/telegrambot/i, 'Telegram link preview'],
+  [/twitterbot/i, 'X link preview'],
+  [/discordbot/i, 'Discord link preview'],
+  [/slackbot/i, 'Slack link preview'],
+  [/linkedinbot/i, 'LinkedIn link preview'],
+  [/pinterest/i, 'Pinterest'],
+  [/semrush|ahrefs|mj12|dotbot|serpstat|dataforseo|seznam|riddler|zoominfo/i, 'SEO tools'],
+  [/uptime|pingdom|statuscake|newrelic|monitoring|better ?stack/i, 'Uptime checks'],
+  [/zgrab|censys|masscan|nmap|expanse|netsystems|l9scan|paloalto|internet-measurement|scanner|nuclei|nikto|sqlmap/i, 'Security scanners'],
+  [/headless|phantomjs|puppeteer|playwright|lighthouse/i, 'Automated browsers'],
+  [/python|curl\/|wget|go-http|java\/|okhttp|scrapy|axios|node-fetch|undici|libwww|ruby|php/i, 'Scripts'],
+];
+
+export function botNameOf(ua: string): string {
+  for (const [re, name] of BOT_NAMES) if (re.test(ua)) return name;
+  return !ua || ua.length < 12 ? 'No browser named' : 'Other bots';
 }
 
 /** Reduce a Referer header to a bare hostname; null for same-site, empty or unparseable. */
@@ -491,7 +597,29 @@ export function buildVisit(raw: {
     lang: primaryLang(raw.acceptLanguage),
     country: normCountry(raw.country),
     isBot: isBotUa(raw.ua),
+    // Only a bot's row has it: a person's says exactly what it did before.
+    ...(isBotUa(raw.ua) ? { botName: botNameOf(raw.ua) } : {}),
   };
+}
+
+// ============ days ============
+
+/** Riyadh is UTC+3 all year: no clock changes, so a day is always 24 hours. */
+export const RIYADH_OFFSET_MS = 3 * 3_600_000;
+const DAY_MS = 86_400_000;
+/** The Riyadh date of a moment, YYYY-MM-DD. */
+export const riyadhDate = (ms: number): string => new Date(ms + RIYADH_OFFSET_MS).toISOString().slice(0, 10);
+/** When that Riyadh date starts, in epoch milliseconds. */
+export const riyadhStart = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) - RIYADH_OFFSET_MS;
+
+/** Stretches of `minMs` or more between moments (sorted), the last one running up to `now`. */
+export function silencesIn(times: number[], minMs: number, now: number): Silence[] {
+  const out: Silence[] = [];
+  for (let i = 0; i < times.length; i++) {
+    const next = i + 1 < times.length ? times[i + 1]! : now;
+    if (next - times[i]! >= minMs) out.push({ from: new Date(times[i]!).toISOString(), to: new Date(next).toISOString() });
+  }
+  return out;
 }
 
 // ============ implementations ============
@@ -609,6 +737,71 @@ export class MemoryTrafficRepository implements VisitBatchStore {
     const cutoff = Date.now() - RETAIN_DAYS * 864e5;
     this.rows = this.rows.filter((r) => r.at >= cutoff);
   }
+
+  async perDay(from: string, to: string): Promise<TrafficDay[]> {
+    const views = new Map<string, { views: number; bots: number }>();
+    const keys = new Map<string, { people: Set<string>; bots: Set<string> }>();
+    for (const r of this.rows) {
+      const d = riyadhDate(r.at);
+      const v = views.get(d) ?? { views: 0, bots: 0 };
+      if (r.isBot) v.bots++; else v.views++;
+      views.set(d, v);
+      const u = new Date(r.at).toISOString().slice(0, 10);
+      const k = keys.get(u) ?? { people: new Set<string>(), bots: new Set<string>() };
+      (r.isBot ? k.bots : k.people).add(r.visitorKey);
+      keys.set(u, k);
+    }
+    return [...new Set([...views.keys(), ...keys.keys()])]
+      .filter((d) => d >= from && d <= to)
+      .sort()
+      .map((day) => ({
+        day,
+        views: views.get(day)?.views ?? 0,
+        bots: views.get(day)?.bots ?? 0,
+        visitors: keys.get(day)?.people.size ?? 0,
+        botVisitors: keys.get(day)?.bots.size ?? 0,
+      }));
+  }
+
+  async oneDay(day: string): Promise<TrafficDayDetail> {
+    const start = riyadhStart(day);
+    const rows = this.rows.filter((r) => r.at >= start && r.at < start + DAY_MS);
+    const human = rows.filter((r) => !r.isBot);
+    const count = (list: VisitInput[], pick: (r: VisitInput) => string | null | undefined): Bucket[] => {
+      const m = new Map<string, number>();
+      for (const r of list) {
+        const k = pick(r);
+        if (k != null) m.set(k, (m.get(k) ?? 0) + 1);
+      }
+      return [...m.entries()].map(([key, visits]) => ({ key, visits, visitors: 0 })).sort((a, b) => b.visits - a.visits).slice(0, 15);
+    };
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, views: 0, bots: 0 }));
+    for (const r of rows) hourly[Math.floor((r.at - start) / 3_600_000)]![r.isBot ? 'bots' : 'views']++;
+    return {
+      hourly: hourly.filter((h) => h.views || h.bots),
+      sources: count(human, (r) => r.source),
+      referrers: count(human, (r) => r.referrerHost),
+      campaigns: count(human, (r) => (r.source === 'campaign' ? `${r.utmSource ?? '-'} / ${r.utmCampaign ?? '-'}` : null)),
+      shared: count(human, (r) => (r.source === 'shared' ? r.utmSource ?? 'link' : null)),
+      pages: count(human, (r) => r.path),
+      devices: count(human, (r) => r.device),
+      browsers: count(human, (r) => r.browser),
+      languages: count(human, (r) => r.lang),
+      countries: count(human, (r) => r.country),
+      botNames: count(rows.filter((r) => r.isBot), (r) => r.botName ?? '').map(({ key, visits }) => ({ key, visits })),
+    };
+  }
+
+  async firstAt(): Promise<string | null> {
+    return this.rows.length ? new Date(Math.min(...this.rows.map((r) => r.at))).toISOString() : null;
+  }
+
+  async silences(from: string, to: string, minHours: number): Promise<Silence[]> {
+    const lo = riyadhStart(from);
+    const hi = riyadhStart(to) + DAY_MS;
+    return silencesIn(this.rows.map((r) => r.at).sort((a, b) => a - b), minHours * 3_600_000, Date.now())
+      .filter((g) => Date.parse(g.to) > lo && Date.parse(g.from) < hi);
+  }
 }
 
 /** Postgres traffic store. All reads are defensive; a failure yields empty, never a 500. */
@@ -653,6 +846,41 @@ export class PgTrafficRepository implements VisitBatchStore {
         day      DATE PRIMARY KEY,
         visitors INTEGER NOT NULL
       )`);
+    // Added 25 Dec 2026, for /admin's day view (dayStats.ts): which bot a
+    // request came from, and how many different bots a day had. Each is a
+    // nullable column, so adding it rewrites nothing. One that cannot be added
+    // now (a lock not granted) must not switch page views off: it is logged,
+    // tried again at the next boot, and until then rows are written without it.
+    for (const sql of [
+      'ALTER TABLE visits ADD COLUMN IF NOT EXISTS bot_name TEXT',
+      'ALTER TABLE visits_daily ADD COLUMN IF NOT EXISTS bots INTEGER',
+    ]) {
+      await run(sql).catch((e) => console.error(`[tifo] visits: ${sql.split(' ').slice(2, 3)}: a column was not added, tried again next boot: ${(e as Error).message}`));
+    }
+    await this.readColumns();
+  }
+
+  /** What the tables have. Unknown until read; a store used without init() reads it on first use. */
+  private columns: Promise<{ botName: boolean; dailyBots: boolean }> | null = null;
+  private readColumns(): Promise<{ botName: boolean; dailyBots: boolean }> {
+    this.columns = this.maintenance
+      .query(
+        `SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+          WHERE table_schema = current_schema()
+            AND ((table_name = 'visits' AND column_name = 'bot_name') OR (table_name = 'visits_daily' AND column_name = 'bots'))`,
+      )
+      .then((r) => {
+        const has = new Set(r.rows.map((x) => String(x.c)));
+        return { botName: has.has('visits.bot_name'), dailyBots: has.has('visits_daily.bots') };
+      })
+      .catch(() => {
+        this.columns = null; // not known: ask again next time
+        return { botName: false, dailyBots: false };
+      });
+    return this.columns;
+  }
+  private has(): Promise<{ botName: boolean; dailyBots: boolean }> {
+    return this.columns ?? this.readColumns();
   }
 
   async record(v: VisitInput): Promise<void> {
@@ -661,24 +889,25 @@ export class PgTrafficRepository implements VisitBatchStore {
 
   /**
    * Many page views in one statement (P2.18): one array per column, unnested,
-   * so a batch of any size is fourteen parameters, never near Postgres's
+   * so a batch of any size is fifteen parameters, never near Postgres's
    * limit of 65,535.
    */
   async recordMany(batch: TimedVisit[]): Promise<void> {
     if (!batch.length) return;
     const col = <T>(pick: (v: VisitInput) => T): T[] => batch.map((b) => pick(b.visit));
+    const { botName } = await this.has();
     await this.pool.query(
       `INSERT INTO visits
          (visitor_key, source, referrer_host, utm_source, utm_medium, utm_campaign,
-          path, device, os, browser, lang, country, is_bot, created_at)
+          path, device, os, browser, lang, country, is_bot, created_at${botName ? ', bot_name' : ''})
        SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[],
                             $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[],
-                            $13::bool[], $14::timestamptz[])`,
+                            $13::bool[], $14::timestamptz[]${botName ? ', $15::text[]' : ''})`,
       [
         col((v) => v.visitorKey), col((v) => v.source), col((v) => v.referrerHost), col((v) => v.utmSource),
         col((v) => v.utmMedium), col((v) => v.utmCampaign), col((v) => v.path), col((v) => v.device),
         col((v) => v.os), col((v) => v.browser), col((v) => v.lang), col((v) => v.country),
-        col((v) => v.isBot), batch.map((b) => b.at),
+        col((v) => v.isBot), batch.map((b) => b.at), ...(botName ? [col((v) => v.botName ?? null)] : []),
       ],
     );
   }
@@ -803,15 +1032,19 @@ export class PgTrafficRepository implements VisitBatchStore {
       // Yesterday is complete and every one of its keys is still present (keys
       // live two days), and purge runs at boot and every 24 h, so every day is
       // "yesterday" for at least one run. Kept first, stripped after.
+      // The day's different bots are kept beside its visitors (25 Dec 2026).
+      const { dailyBots } = await this.has();
       await this.maintenance.query(
-        `INSERT INTO visits_daily (day, visitors)
-         SELECT created_at::date, count(DISTINCT visitor_key)::int
+        `INSERT INTO visits_daily (day, visitors${dailyBots ? ', bots' : ''})
+         SELECT created_at::date, (count(DISTINCT visitor_key) FILTER (WHERE NOT is_bot))::int
+                ${dailyBots ? ', (count(DISTINCT visitor_key) FILTER (WHERE is_bot))::int' : ''}
            FROM visits
-          WHERE NOT is_bot AND visitor_key IS NOT NULL
+          WHERE ${dailyBots ? '' : 'NOT is_bot AND '}visitor_key IS NOT NULL
             AND created_at >= date_trunc('day', now()) - interval '1 day'
             AND created_at <  date_trunc('day', now())
           GROUP BY 1
-         ON CONFLICT (day) DO UPDATE SET visitors = GREATEST(visits_daily.visitors, EXCLUDED.visitors)`,
+         ON CONFLICT (day) DO UPDATE SET visitors = GREATEST(visits_daily.visitors, EXCLUDED.visitors)
+                ${dailyBots ? ', bots = GREATEST(visits_daily.bots, EXCLUDED.bots)' : ''}`,
       );
     } catch {
       /* best-effort, like the rest of purge */
@@ -849,5 +1082,128 @@ export class PgTrafficRepository implements VisitBatchStore {
       /* purge is best-effort; never block the app */
       console.log(`[tifo] retention: visits: stopped after ${stripped} keys stripped, ${removed} removed, tried again next run: ${(e as Error).message}`);
     }
+  }
+
+  /**
+   * Views and bots by Riyadh day from the rows themselves (kept 180 days);
+   * visitors by UTC day, live while the keys last and from visits_daily after.
+   * A UTC day whose keys are partly gone and that kept no count answers null:
+   * what is left would read as a real, smaller number.
+   */
+  async perDay(from: string, to: string): Promise<TrafficDay[]> {
+    const { dailyBots } = await this.has();
+    const lo = new Date(riyadhStart(from));
+    const hi = new Date(riyadhStart(to) + DAY_MS);
+    const [byDay, live, kept] = await Promise.all([
+      this.maintenance.query(
+        `SELECT to_char(created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS day,
+                (count(*) FILTER (WHERE NOT is_bot))::int AS views, (count(*) FILTER (WHERE is_bot))::int AS bots
+           FROM visits WHERE created_at >= $1 AND created_at < $2 GROUP BY 1`,
+        [lo, hi],
+      ),
+      this.maintenance.query(
+        `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                (count(DISTINCT visitor_key) FILTER (WHERE NOT is_bot))::int AS visitors,
+                (count(DISTINCT visitor_key) FILTER (WHERE is_bot))::int AS bots,
+                (count(*) FILTER (WHERE NOT is_bot AND visitor_key IS NULL))::int AS lost,
+                (count(*) FILTER (WHERE is_bot AND visitor_key IS NULL))::int AS lost_bots
+           FROM visits WHERE created_at >= $1::date::timestamp AT TIME ZONE 'UTC' AND created_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'
+          GROUP BY 1`,
+        [from, to],
+      ),
+      this.maintenance.query(
+        `SELECT to_char(day, 'YYYY-MM-DD') AS day, visitors, ${dailyBots ? 'bots' : 'NULL::int AS bots'} FROM visits_daily WHERE day BETWEEN $1::date AND $2::date`,
+        [from, to],
+      ),
+    ]);
+    const out = new Map<string, TrafficDay>();
+    const row = (day: string): TrafficDay => {
+      let r = out.get(day);
+      if (!r) out.set(day, (r = { day, views: 0, bots: 0, visitors: null, botVisitors: null }));
+      return r;
+    };
+    for (const x of byDay.rows) Object.assign(row(String(x.day)), { views: Number(x.views) || 0, bots: Number(x.bots) || 0 });
+    for (const x of live.rows) {
+      const r = row(String(x.day));
+      if (!Number(x.lost)) r.visitors = Number(x.visitors) || 0;
+      if (!Number(x.lost_bots)) r.botVisitors = Number(x.bots) || 0;
+    }
+    for (const x of kept.rows) {
+      const r = row(String(x.day));
+      r.visitors = Math.max(r.visitors ?? 0, Number(x.visitors) || 0);
+      if (x.bots != null) r.botVisitors = Math.max(r.botVisitors ?? 0, Number(x.bots) || 0);
+    }
+    return [...out.values()].filter((d) => d.day >= from && d.day <= to).sort((a, b) => (a.day < b.day ? -1 : 1));
+  }
+
+  async oneDay(day: string): Promise<TrafficDayDetail> {
+    const { botName } = await this.has();
+    const range = [new Date(riyadhStart(day)), new Date(riyadhStart(day) + DAY_MS)];
+    // One read of the day's rows for every list: each column's top 15.
+    const lists: [keyof TrafficDayDetail, string, string][] = [
+      ['sources', 'source', 'NOT is_bot'],
+      ['referrers', 'referrer_host', 'NOT is_bot'],
+      ['campaigns', "coalesce(utm_source,'-') || ' / ' || coalesce(utm_campaign,'-')", "NOT is_bot AND source = 'campaign'"],
+      ['shared', "coalesce(utm_source,'link')", "NOT is_bot AND source = 'shared'"],
+      ['pages', 'path', 'NOT is_bot'],
+      ['devices', 'device', 'NOT is_bot'],
+      ['browsers', 'browser', 'NOT is_bot'],
+      ['languages', 'lang', 'NOT is_bot'],
+      ['countries', 'country', 'NOT is_bot'],
+      ['botNames', botName ? "coalesce(bot_name, '')" : "''", 'is_bot'],
+    ];
+    const part = lists.map(
+      ([name, expr, where]) =>
+        `(SELECT '${name}' AS list, ${expr} AS key, count(*)::int AS visits FROM d WHERE ${where} AND ${expr} IS NOT NULL GROUP BY 2 ORDER BY 3 DESC, 2 LIMIT 15)`,
+    );
+    const [hours, buckets] = await Promise.all([
+      this.maintenance.query(
+        `SELECT extract(hour FROM created_at AT TIME ZONE 'Asia/Riyadh')::int AS hour,
+                (count(*) FILTER (WHERE NOT is_bot))::int AS views, (count(*) FILTER (WHERE is_bot))::int AS bots
+           FROM visits WHERE created_at >= $1 AND created_at < $2 GROUP BY 1 ORDER BY 1`,
+        range,
+      ),
+      this.maintenance.query(
+        `WITH d AS MATERIALIZED (SELECT * FROM visits WHERE created_at >= $1 AND created_at < $2) ${part.join(' UNION ALL ')}`,
+        range,
+      ),
+    ]);
+    const of = (name: string): Bucket[] =>
+      buckets.rows
+        .filter((x) => x.list === name)
+        .map((x) => ({ key: String(x.key), visits: Number(x.visits) || 0, visitors: 0 }))
+        .sort((a, b) => b.visits - a.visits);
+    return {
+      hourly: hours.rows.map((x) => ({ hour: Number(x.hour), views: Number(x.views) || 0, bots: Number(x.bots) || 0 })),
+      sources: of('sources'),
+      referrers: of('referrers'),
+      campaigns: of('campaigns'),
+      shared: of('shared'),
+      pages: of('pages'),
+      devices: of('devices'),
+      browsers: of('browsers'),
+      languages: of('languages'),
+      countries: of('countries'),
+      botNames: of('botNames').map(({ key, visits }) => ({ key, visits })),
+    };
+  }
+
+  async firstAt(): Promise<string | null> {
+    const r = await this.maintenance.query('SELECT created_at AS at FROM visits ORDER BY created_at LIMIT 1');
+    return r.rows[0] ? new Date(r.rows[0].at as string).toISOString() : null;
+  }
+
+  async silences(from: string, to: string, minHours: number): Promise<Silence[]> {
+    const lo = new Date(riyadhStart(from) - 3 * DAY_MS);
+    const hi = new Date(riyadhStart(to) + 4 * DAY_MS);
+    const r = await this.maintenance.query(
+      `SELECT at, coalesce(next, now()) AS next FROM (
+         SELECT created_at AS at, lead(created_at) OVER (ORDER BY created_at) AS next FROM visits WHERE created_at >= $1 AND created_at < $2) t
+        WHERE coalesce(next, least(now(), $2::timestamptz)) - at >= $3::int * interval '1 hour' ORDER BY at`,
+      [lo, hi, minHours],
+    );
+    return r.rows
+      .map((x) => ({ from: new Date(x.at as string).toISOString(), to: new Date(Math.min(Date.now(), new Date(x.next as string).getTime())).toISOString() }))
+      .filter((g) => Date.parse(g.to) > riyadhStart(from) && Date.parse(g.from) < riyadhStart(to) + DAY_MS);
   }
 }
