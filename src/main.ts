@@ -2,6 +2,7 @@ import { cleanAddressBar } from './core/utm';
 import './vendor/tabler-subset.css';
 import { installTheme } from './ui/theme';
 import { initLang, applyDom, toggleLang, t, tl, tv, onLangChange } from './ui/i18n';
+import { isServerFault, watchForOutage } from './net/outage';
 import { guideActive, guideSeen, startGuide } from './ui/guide';
 import { mountDock } from './ui/dock';
 import { mountFoldSections } from './ui/foldSections';
@@ -60,9 +61,17 @@ function sharedDesignId(): string | null {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Instead of the editor: the project (or shared tifo) could not be read, through no fault of its own. */
+async function cannotOpen(own: boolean): Promise<void> {
+  const { mountCannotOpen } = await import('./ui/outageStrip');
+  document.body.classList.add('gate');
+  mountCannotOpen(document.body, own ? 'project' : 'tifo');
+}
+
 async function main(): Promise<void> {
   installTheme();
   initLang();
+  watchForOutage('editor');
   // The visit was counted when the page was sent; see core/utm.ts.
   cleanAddressBar();
   applyDom(document);
@@ -261,7 +270,9 @@ async function main(): Promise<void> {
       const { fetchDesignTemplate } = await import('./net/api');
       const ref = await fetchDesignTemplate(sourceId);
       template = templateById(ref.templateId) ?? DEFAULT_TEMPLATE;
-    } catch {
+    } catch (e) {
+      // The server failing is not the project being gone: say so here, and open it when it can be read.
+      if (isServerFault(e)) return cannotOpen(bootParams.has('project'));
       // A project link that does not open (deleted, or someone else's private
       // design) goes back to the list with a reason, rather than opening an
       // empty canvas that looks like the project lost its seats. A share link
@@ -393,7 +404,8 @@ async function main(): Promise<void> {
         return;
       }
       ownedProject = r.ownerIsMe && !!sharedId;
-    } catch {
+    } catch (e) {
+      if (isServerFault(e)) return cannotOpen(bootParams.has('project'));
       sharedLoaded = false;
       if (fromId) {
         location.replace('/projects?missing=1');

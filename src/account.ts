@@ -37,6 +37,7 @@ import {
 } from './net/api';
 import type { Me } from './net/api';
 import { applyDom, getLang, initLang, localPath, toggleLang, t, tErr, tv } from './ui/i18n';
+import { accountUnread, watchForOutage } from './net/outage';
 import { initScheme, setSchemeLabels } from './ui/colorScheme';
 import { enhancePasswordField } from './ui/passwordField';
 import { ensureUsernameChosen } from './ui/chooseUsernameModal';
@@ -53,6 +54,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T | null => documen
 // with an Arabic document direction, which is worse than either alone. Before
 // anything below draws words of its own (the password field does, at once).
 initLang();
+watchForOutage('page');
 
 type Tone = 'ok' | 'bad' | 'info';
 /** Where each message sits when it is not beside a field. */
@@ -351,6 +353,11 @@ async function load(): Promise<void> {
   me = await fetchMe().catch(() => null);
   // Same wall as everywhere else: this page's own saves would be refused too.
   me = await ensureUsernameChosen(me);
+  // The server could not look: the session is not over. The strip says what is wrong, and this page opens again when it is not.
+  if (!me && accountUnread()) {
+    if (gate) gate.hidden = true;
+    return;
+  }
   if (!me) {
     // A token that no longer works reads as signed in locally. Say so plainly
     // rather than showing empty fields that fail on save.

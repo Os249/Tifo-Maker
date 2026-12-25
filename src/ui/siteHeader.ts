@@ -17,6 +17,7 @@
  */
 import { escapeHtml } from '../core/escape';
 import { CROWN_SVG } from './crown';
+import { accountUnread } from '../net/outage';
 import { localPath, onLangChange, t, tv } from './i18n';
 
 export interface HeaderUser { username: string }
@@ -103,6 +104,8 @@ function toggleMenu(from: HTMLElement): void {
 /** Paint the account button for whoever is signed in, or as the way in. */
 function paintButton(): void {
   if (!authBtn || !header) return;
+  // Signed in, and the server could not say as whom: no name to show, and "Sign up" would be wrong.
+  authBtn.style.visibility = !user && accountUnread() ? 'hidden' : '';
   if (user) {
     // Drop the i18n binding while it holds a name: applyDom() rewrites every
     // [data-i18n] node on a language switch, and would put "Sign up" back.
@@ -243,6 +246,7 @@ export function initSiteHeader(opts: SiteHeaderOptions = {}): void {
     void import('../net/api').then(async ({ fetchMeOnce }) => {
       const me = await fetchMeOnce().catch(() => null);
       if (me && !me.needsUsername) setHeaderUser(me);
+      else paintButton();
     });
   }
   // Whether Pro is on sale decides the link's word for everyone; asked once the page is idle.

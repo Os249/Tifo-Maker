@@ -13,6 +13,7 @@ import { containDialog } from './ui/dialogFocus';
 import './vendor/tabler-subset.css';
 import './community.css';
 import { initLang, applyDom, getLang, localPath, onLangChange, toggleLang, t, tv, tTag, tTitle } from './ui/i18n';
+import { watchForOutage } from './net/outage';
 import { initScheme, setSchemeLabels } from './ui/colorScheme';
 import { initSiteHeader, setHeaderUser } from './ui/siteHeader';
 import { installConsent } from './ui/consent';
@@ -124,6 +125,7 @@ for (const ev of ['pointerover', 'pointerdown', 'focusin']) document.addEventLis
 
 // ---------- bootstrap ----------
 initLang();
+watchForOutage('page');
 // The visit was counted when the page was sent; see core/utm.ts.
 cleanAddressBar();
 // Light / dark. The scheme is already on the <html> element (theme-boot.js

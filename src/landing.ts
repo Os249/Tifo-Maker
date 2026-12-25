@@ -1,5 +1,6 @@
 import { cleanAddressBar } from './core/utm';
 import { initLang, applyDom, localPath, toggleLang, t, tv } from './ui/i18n';
+import { watchForOutage } from './net/outage';
 import { initScheme, setSchemeLabels } from './ui/colorScheme';
 import { localizeHero, mountHeroStadium } from './heroStadium';
 import { mountShowcase } from './showcase';
@@ -10,6 +11,7 @@ import { escapeHtml } from './core/escape';
 
 // Apply saved language on load, then translate the static page.
 initLang();
+watchForOutage('page');
 // The visit was counted when the page was sent; see core/utm.ts.
 cleanAddressBar();
 // Light / dark. The scheme is already on the <html> element (the inline head

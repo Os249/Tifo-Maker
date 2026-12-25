@@ -1,3 +1,4 @@
+import { partDown } from '../net/outage';
 import { availableProviders, login, register, registrationEmailWasSent, requestPasswordReset, resendVerification, startProviderSignIn, verifyEmailCode } from '../net/api';
 import { PASSWORD_MIN } from '../core/password';
 import { deriveUsername } from '../core/handle';
@@ -340,6 +341,7 @@ function showAuthModal(claimOnReturn: boolean, startOn: 'signin' | 'signup', for
       }
       forgotMsg.hidden = false;
       forgotMsg.textContent = t('auth.forgotSent');
+      if (partDown('email')) void import('./outageStrip').then((m) => m.emailNote(forgotForm)).catch(() => {});
       femailInput.disabled = true;
       forgotSubmit.hidden = true;
     });
@@ -414,7 +416,12 @@ function showAuthModal(claimOnReturn: boolean, startOn: 'signin' | 'signup', for
       verifyMsg.dataset.tone = tone;
       verifyMsg.hidden = false;
     };
+    /** Email known to be late: said where a code or a link is being waited for. */
+    const mailNote = (host: HTMLElement): void => {
+      if (partDown('email')) void import('./outageStrip').then((m) => m.emailNote(host)).catch(() => {});
+    };
     function showVerify(email: string, sent: boolean): void {
+      mailNote(verifySec);
       // The address is what they typed: text, never markup.
       (backdrop.querySelector('.auth-verify-email') as HTMLElement).textContent = email;
       for (const el of [tabsRow, providersRow, form, forgotLink, forgotForm, note]) el.hidden = true;

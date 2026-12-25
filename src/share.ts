@@ -11,6 +11,7 @@ import {
 import { paint2D } from './ui/viewer';
 import { openShareModal } from './ui/shareModal';
 import { initLang, applyDom, getLang, localPath, t, tl, tv, toggleLang, tTitle } from './ui/i18n';
+import { isServerFault, watchForOutage } from './net/outage';
 import { escapeHtml } from './core/escape';
 import { hydrateBowls } from './ui/bowlPicture';
 import { supporterBadgeHtml } from './ui/supporterBadge';
@@ -62,6 +63,7 @@ const shortGround = (id: string): string => tl(id).replace(/\s*[(（][^)）]*[)�
 
 async function main(): Promise<void> {
   initLang();
+  watchForOutage('page');
   // The visit was counted when the page was sent; see core/utm.ts.
   cleanAddressBar();
   applyDom(document);
@@ -79,11 +81,16 @@ async function main(): Promise<void> {
   warmHeavyWorker();
   const itemP = fetchGalleryItem(id).catch(() => null);
   // Resolve the template first so the seat map matches the saved cell count.
-  const ref = await fetchDesignTemplate(id).catch(() => null);
-  if (!ref) {
-    unavailable(app, t('sh.gone'));
-    return;
-  }
+  let serverFault = false;
+  const gone = (e?: unknown): null => { serverFault = isServerFault(e); return null; };
+  /** Not there, or not to be had right now: two different things to be told. */
+  const cannotOpen = async (): Promise<void> => {
+    if (!serverFault) return unavailable(app, t('sh.gone'));
+    const { mountCannotOpen } = await import('./ui/outageStrip');
+    mountCannotOpen(app, 'tifo');
+  };
+  const ref = await fetchDesignTemplate(id).catch(gone);
+  if (!ref) return cannotOpen();
   // Any shipped ground, legacy ones included — not only the three generic bowls.
   // Its own league's grounds only, not the whole catalogue (performance plan P2.7).
   const template = (await loadTemplate(ref.templateId)) ?? TEMPLATES[0];
@@ -96,11 +103,8 @@ async function main(): Promise<void> {
   }
   const store = new DesignStore(map, DEFAULT_PALETTE.slice());
 
-  const meta = await loadPublicDesign(store, id).catch(() => null);
-  if (!meta) {
-    unavailable(app, t('sh.gone'));
-    return;
-  }
+  const meta = await loadPublicDesign(store, id).catch(gone);
+  if (!meta) return cannotOpen();
   if (!meta.isPublic && !meta.ownerIsMe) {
     unavailable(app, t('sh.private'));
     return;

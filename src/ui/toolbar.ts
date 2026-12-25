@@ -27,6 +27,7 @@ import { RevealPlayer, REVEAL_PRESETS, revealEndsHidden, type RevealId } from '.
 import { drumCallBeat, DRUM_CALL_MIN_LENGTH } from '../core/drumCall';
 import { DrumTrack } from '../render/drumTrack';
 import { fetchMe, fetchMeOnce, isSignedIn, registrationEmailWasSent, saveDesign, saveScene, setPublic, setDesignTitle, exportMyData } from '../net/api';
+import { accountsDown, isServerFault, outageInEditor } from '../net/outage';
 import { onLangChange, t as i18nT, tErr, tl, tv } from './i18n';
 import { track, setAnalyticsSignedIn } from '../net/analytics';
 import { buildTifoV2 } from '../core/tifoFormat';
@@ -2238,7 +2239,8 @@ export function mountToolbar(
       }
       return true;
     } catch (err) {
-      message.textContent = `${i18nT('save.failed')}: ${(err as Error).message}`;
+      // While the site is known to be down, the strip says it, and what happens to the work.
+      message.textContent = isServerFault(err) && accountsDown() ? '' : `${i18nT('save.failed')}: ${(err as Error).message}`;
       return false;
     } finally {
       setSaveBusy(false);
@@ -2360,6 +2362,12 @@ export function mountToolbar(
     const { claimAllLocal } = await import('../net/claimProjects');
     void claimAllLocal(ref?.kind === 'local' ? ref.id : undefined).catch(() => {});
   };
+
+  outageInEditor({
+    download: downloadLocal,
+    saveNow: () => saveToAccount(false),
+    hasUnsaved: () => unsynced || ref?.kind === 'local',
+  });
 
   // One action, reachable from two places. It always succeeds, and it never
   // asks a question first.

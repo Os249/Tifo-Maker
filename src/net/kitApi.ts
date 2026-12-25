@@ -8,6 +8,7 @@
  * `refused` (the server answered no) is not tried again as it is.
  */
 import { authHeaders, isSignedIn } from './api';
+import { watchedFetch as fetch } from './outage';
 
 const API = '/api/pro';
 /** An answer later than this is treated as no answer: the fan works from what this browser keeps. */

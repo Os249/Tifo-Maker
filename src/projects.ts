@@ -18,6 +18,7 @@ import './community.css';
 import { hydrateBowls } from './ui/bowlPicture';
 import './projects.css';
 import { initLang, applyDom, onLangChange, toggleLang, t, tv, tl, getLang } from './ui/i18n';
+import { watchForOutage } from './net/outage';
 import { initScheme, setSchemeLabels } from './ui/colorScheme';
 import { initSiteHeader, setHeaderUser } from './ui/siteHeader';
 import { installConsent } from './ui/consent';
@@ -786,6 +787,7 @@ async function refreshAuth(): Promise<void> {
 // ------------------------------------------------------------------ boot ---
 
 initLang();
+watchForOutage('page');
 // The visit was counted when the page was sent; see core/utm.ts.
 cleanAddressBar();
 initScheme();

@@ -11,7 +11,7 @@ import net from 'node:net';
 import { createPool, databaseProbe, DatabaseDownError, gatePool, isDatabaseUnavailable } from '../src/db';
 import { isProviderFault, type EmailMessage } from '../src/email';
 import { MoyasarClient } from '../src/moyasar';
-import { howLong, OutageMonitor, pushTarget, type OutageOptions } from '../src/outage';
+import { howLong, OutageMonitor, pushTarget, timeWindow, type OutageOptions } from '../src/outage';
 import { buildApp } from '../src/routes';
 import { MemoryAuthRepository, MemoryDesignRepository } from '../src/memoryRepo';
 import { shippedTemplateInfo } from '../src/templates';
@@ -59,7 +59,7 @@ function rig(over: Partial<OutageOptions> = {}) {
 {
   const r = rig();
   await r.run(5 * MIN);
-  assert.deepEqual(r.monitor.status(), { ok: true, down: [], since: null, alerted: false });
+  assert.deepEqual(r.monitor.status(), { ok: true, down: [], since: null, alerted: false, planned: null, note: null });
 
   r.dbUp = false;
   await r.run(30_000);
@@ -190,6 +190,22 @@ function rig(over: Partial<OutageOptions> = {}) {
   console.log('  email and payments: passed');
 }
 
+// --- planned work and the note after an outage: each comes and goes by itself ---
+{
+  const at = Date.parse;
+  const w = '2027-01-10T22:00+03:00/2027-01-10T22:30+03:00';
+  const day = 24 * 60 * MIN;
+  const start = at('2027-01-10T19:00Z');
+  assert.equal(timeWindow(w, start - day - 1, day), null, 'not before the day before');
+  assert.deepEqual(timeWindow(w, start - day, day), { from: '2027-01-10T19:00:00.000Z', until: '2027-01-10T19:30:00.000Z' });
+  assert.ok(timeWindow(w, start + 29 * MIN, day));
+  assert.equal(timeWindow(w, start + 30 * MIN, day), null, 'over: gone');
+  const n = '2026-12-24T17:18+03:00/2026-12-25T09:15+03:00/2026-12-28T00:00+03:00';
+  assert.ok(timeWindow(n, at('2026-12-27T20:59Z')));
+  assert.equal(timeWindow(n, at('2026-12-27T21:00Z')), null);
+  for (const bad of [undefined, '', 'tonight', '2027-01-10', `${w.split('/')[1]}/${w.split('/')[0]}`, 'x/y/z']) assert.equal(timeWindow(bad, start, day), null, String(bad));
+}
+
 // --- small things ---
 assert.equal(howLong(20_000), 'less than a minute');
 assert.equal(howLong(60 * MIN), '1 h');
@@ -208,7 +224,7 @@ assert.ok(!isDatabaseUnavailable({ code: 'ECONNREFUSED' }), 'another service ref
   const designs = new MemoryDesignRepository((id) => auth.usernameOf(id));
   const app = await buildApp(designs, auth, shippedTemplateInfo(), { outage: r.monitor });
   const good = await app.inject('/api/status');
-  assert.deepEqual(good.json(), { ok: true, down: [], since: null, alerted: false });
+  assert.deepEqual(good.json(), { ok: true, down: [], since: null, alerted: false, planned: null, note: null });
   assert.equal(good.headers['cache-control'], 'no-store');
 
   (designs as unknown as { listPublicPage: unknown }).listPublicPage = async () => { throw new DatabaseDownError(); };
@@ -221,6 +237,10 @@ assert.ok(!isDatabaseUnavailable({ code: 'ECONNREFUSED' }), 'another service ref
   assert.equal(down.statusCode, 503);
   assert.equal(down.headers['x-outage'], 'database');
   assert.equal(down.json().code, 'retry', 'the code older pages know');
+  (designs as unknown as { get: unknown }).get = async () => { throw new DatabaseDownError(); };
+  assert.equal((await app.inject('/api/designs/760878ec-d1d3-4f72-9056-191683f55872')).statusCode, 503, 'a tifo that cannot be read is not "not found"');
+  (designs as unknown as { get: unknown }).get = async () => { throw Object.assign(new Error('x'), { code: '22P02' }); };
+  assert.equal((await app.inject('/api/designs/760878ec-d1d3-4f72-9056-191683f55872')).statusCode, 404);
   const status = await app.inject('/api/status');
   assert.equal(status.statusCode, 200);
   assert.deepEqual(status.json().down, ['database']);

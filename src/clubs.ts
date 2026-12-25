@@ -2,12 +2,14 @@ import { cleanAddressBar } from './core/utm';
 import { escapeHtml } from './core/escape';
 import './clubs.css';
 import { initLang, applyDom, toggleLang, t, tv } from './ui/i18n';
+import { watchForOutage } from './net/outage';
 import { initScheme, setSchemeLabels } from './ui/colorScheme';
 import { submitLead } from './net/api';
 import { initSiteHeader } from './ui/siteHeader';
 import { installConsent } from './ui/consent';
 
 initLang();
+watchForOutage('page');
 // The visit was counted when the page was sent; see core/utm.ts.
 cleanAddressBar();
 // Light / dark. The scheme is already on the <html> element (the inline head

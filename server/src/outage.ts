@@ -35,6 +35,24 @@ export interface OutageStatus {
   since: string | null;
   /** The owner has been told. The outside check speaks up when this stays false. */
   alerted: boolean;
+  /** Work announced ahead: shown from a day before until it ends. */
+  planned: TimeWindow | null;
+  /** An outage that is over and still worth telling visitors about. */
+  note: TimeWindow | null;
+}
+
+export interface TimeWindow { from: string; until: string }
+
+/**
+ * "from/until", or "from/until/shown until", as ISO times; null when it is
+ * not that, or its time to be shown has passed or not come. Both kinds end by
+ * themselves, so nobody has to remember to take a message down.
+ */
+export function timeWindow(value: string | undefined, now: number, leadMs = 0): TimeWindow | null {
+  const [from, until, shown] = (value ?? '').trim().split('/').map((s) => Date.parse(s));
+  const end = shown ?? until;
+  if (!(from! < until!) || !(end! > now) || now < from! - leadMs) return null;
+  return { from: new Date(from!).toISOString(), until: new Date(until!).toISOString() };
 }
 
 /** What the routes need of the monitor. */
@@ -100,6 +118,10 @@ export interface OutageOptions {
   /** The ntfy topic's address. Whoever knows it can read the alerts and send their own, so it is never logged. */
   pushUrl?: string;
   publicUrl?: string;
+  /** "from/until": planned work, announced a day ahead. */
+  planned?: string;
+  /** "from/until/shown until": the last outage, told to visitors for a while after. */
+  note?: string;
   now?: () => number;
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -197,6 +219,8 @@ export class OutageMonitor implements OutageView {
       down,
       since: down.length ? new Date(Math.min(...down.map((p) => this.parts[p].since))).toISOString() : null,
       alerted: down.length > 0 && down.every((p) => this.parts[p].told !== null),
+      planned: timeWindow(this.opts.planned, this.now(), 24 * 60 * MINUTE),
+      note: timeWindow(this.opts.note, this.now()),
     };
   }
 

@@ -22,6 +22,7 @@ import './vendor/tabler-subset.css';
 import './community.css';
 import './events.css';
 import { initLang, applyDom, getLang, localPath, onLangChange, toggleLang, t, tv } from './ui/i18n';
+import { watchForOutage } from './net/outage';
 import { initScheme, setSchemeLabels } from './ui/colorScheme';
 import { initSiteHeader, setHeaderUser } from './ui/siteHeader';
 import { installConsent } from './ui/consent';
@@ -322,6 +323,7 @@ async function refreshAuth(): Promise<void> {
 }
 
 initLang();
+watchForOutage('page');
 cleanAddressBar();
 initScheme();
 setSchemeLabels({ dark: t('theme.dark'), light: t('theme.light') });

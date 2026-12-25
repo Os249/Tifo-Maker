@@ -1,0 +1,50 @@
+/*
+ * The strip that says part of the site is down (ui/outageStrip.ts). It is on
+ * the public pages and in the editor, whose colour roles differ, so it brings
+ * its own, for both grounds, from the tokens.
+ */
+.outage {
+  --o-bg: color-mix(in srgb, var(--amber-400) 18%, white); --o-line: var(--amber-400); --o-ink: var(--ink-strong); --o-mark: var(--amber-600);
+  flex: 0 0 auto; background: var(--o-bg); color: var(--o-ink);
+  border-block-end: 1px solid var(--o-line);
+  font-size: var(--fs-md); line-height: 1.5;
+}
+.outage[data-tone="ok"] { --o-bg: color-mix(in srgb, var(--green-600) 12%, white); --o-line: var(--green-600); --o-mark: var(--green-600); }
+.outage[data-tone="info"] { --o-bg: color-mix(in srgb, var(--blue-600) 10%, white); --o-line: var(--blue-600); --o-mark: var(--blue-700); }
+:root[data-theme="dark"] .outage, .outage[data-ground="night"] { --o-bg: color-mix(in srgb, var(--amber-400) 18%, var(--night-900)); --o-ink: var(--snow); --o-mark: var(--amber-400); }
+:root[data-theme="dark"] .outage[data-tone="ok"], .outage[data-ground="night"][data-tone="ok"] { --o-mark: var(--green-400); --o-bg: color-mix(in srgb, var(--green-600) 34%, var(--night-900)); }
+:root[data-theme="dark"] .outage[data-tone="info"], .outage[data-ground="night"][data-tone="info"] { --o-mark: var(--blue-300); --o-bg: color-mix(in srgb, var(--blue-600) 26%, var(--night-900)); }
+
+.outage-in {
+  max-width: 1160px; margin-inline: auto; padding: var(--sp-3) var(--sp-4);
+  display: flex; align-items: center; gap: var(--sp-3);
+}
+.outage-text { margin: 0; flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
+.outage-text b { color: var(--o-mark); font-weight: 700; }
+.outage-act {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 34px; padding: 0 var(--sp-3); border: 1px solid currentColor; border-radius: var(--r-md);
+  background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.outage-x {
+  flex: 0 0 auto; width: 34px; height: 34px; border: 0; background: transparent; color: inherit;
+  font: inherit; font-size: var(--fs-lg); cursor: pointer; border-radius: var(--r-md);
+}
+.outage-act:focus-visible, .outage-x:focus-visible, .outage-page .outage-act:focus-visible { outline: 2px solid var(--o-mark, currentColor); outline-offset: 2px; }
+@media (pointer: coarse) { .outage-act, .outage-x { min-height: 44px; min-width: 44px; } }
+@media (max-width: 560px) {
+  .outage-in { flex-wrap: wrap; }
+  .outage-text { flex-basis: 100%; }
+  .outage-in:has(.outage-x) { position: relative; padding-inline-end: 52px; }
+  .outage-x { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: var(--sp-1); }
+}
+
+/* In place of a project or a tifo that could not be read. */
+.outage-page {
+  min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--sp-3); padding: var(--sp-5) var(--sp-4); text-align: center; margin: auto;
+}
+.outage-page h1 { margin: 0; font-size: var(--fs-xl); }
+.outage-page p { margin: 0; max-width: 46ch; text-wrap: pretty; }
+
+.outage-line { margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--amber-400) 18%, white); color: var(--ink-strong); font-size: var(--fs-sm); text-align: start; }

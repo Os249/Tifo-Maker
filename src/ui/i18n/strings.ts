@@ -1643,6 +1643,41 @@ export const STRINGS: Record<string, { en: string; ar: string }> = {
   'sh.madeWith2': { en: 'design your own 60,000-seat tifo.', ar: 'صمّم تيفوك على 60 ألف مقعد.' },
   'sh.loading': { en: 'Loading the tifo…', ar: 'نجيب التيفو…' },
 
+  // ---- something is down (ui/outageStrip.ts, docs/outages.md) ----
+  'out.site': { en: "Part of Tifo Maker isn't working.", ar: 'فيه خلل في تيفو ميكر الحين.' },
+  'out.siteBody': {
+    en: "Sign-in, the community page and saved projects won't load right now. It's a problem on our side, so there's nothing you need to fix. This message goes away once it's sorted.",
+    ar: 'تسجيل الدخول والمجتمع والمشاريع المحفوظة ما تفتح. المشكلة من عندنا مو من جهازك، والرسالة بتختفي أول ما ينحل الخلل.',
+  },
+  'out.edit': { en: 'Keep going, your work is being kept in this browser.', ar: 'كمّل تصميمك، شغلك ينحفظ في هذا المتصفح.' },
+  'out.editBody': {
+    en: "We can't reach your account right now. Stay on this device and don't clear your browser. We'll save it to your account when we're back.",
+    ar: 'ما نقدر نوصل لحسابك الحين. خلّك على نفس الجهاز ولا تمسح بيانات المتصفح، وبنحفظه في حسابك أول ما نرجع.',
+  },
+  'out.download': { en: 'Download a copy', ar: 'نزّل نسخة' },
+  'out.saved': { en: "We're back, and your tifo is saved to your account.", ar: 'رجعنا، وتيفوك انحفظ في حسابك.' },
+  'out.open': { en: "We can't open your project right now.", ar: 'ما نقدر نفتح مشروعك الحين.' },
+  'out.openBody': {
+    en: "That's a problem on our side, and it doesn't mean the project was deleted. Leave this page open and we'll try again.",
+    ar: 'المشكلة من عندنا، وما تعني إن المشروع انحذف. خلّ الصفحة مفتوحة وبنجرّب مرة ثانية.',
+  },
+  'out.tifo': { en: "We can't open this tifo right now.", ar: 'ما نقدر نفتح هذا التيفو الحين.' },
+  'out.tifoBody': { en: "That's a problem on our side. Leave this page open and we'll try again.", ar: 'المشكلة من عندنا. خلّ الصفحة مفتوحة وبنجرّب مرة ثانية.' },
+  'out.pay': { en: 'Buying Pro is paused for now.', ar: 'شراء برو موقّف الحين.' },
+  'out.payBody': {
+    en: "We can't reach the payment service. If you've already paid, don't pay again. Your Pro will turn on once we're connected.",
+    ar: 'ما نقدر نوصل لخدمة الدفع. إذا دفعت لا تدفع مرة ثانية، وبيشتغل برو عندك أول ما يرجع الاتصال.',
+  },
+  'out.mail': { en: 'Your code might be late.', ar: 'ممكن يتأخر عليك الرمز.' },
+  'out.mailBody': { en: 'Our emails are delayed right now. If you get more than one, use the newest.', ar: 'رسايلنا متأخرة الحين. إذا وصلك أكثر من رمز، استخدم آخر واحد.' },
+  'out.planned': { en: 'Planned work from {from} to {until}, Saudi time.', ar: 'عندنا صيانة من {from} إلى {until} بتوقيت السعودية.' },
+  'out.plannedBody': { en: 'Sign-in and saving will pause. Save your tifo before then.', ar: 'الدخول والحفظ بيوقفون وقتها، فاحفظ تيفوك قبل.' },
+  'out.note': { en: 'Tifo Maker was down from {from} to {until}, Saudi time.', ar: 'تيفو ميكر كان متعطّل من {from} إلى {until} بتوقيت السعودية.' },
+  'out.noteBody': {
+    en: "It's working again, and we're sorry. If you started a tifo in that time, open My projects on the same browser and it'll move to your account.",
+    ar: 'رجع يشتغل، ونعتذر منكم. إذا بديت تيفو في هذا الوقت، افتح «مشاريعي» من نفس المتصفح وبينتقل لحسابك.',
+  },
+
   // ---- share gone ----
   'sh.gone': { en: 'This tifo is private or no longer available.', ar: 'هذا التيفو خاص أو ما عاد متاح.' },
 

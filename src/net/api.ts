@@ -8,6 +8,8 @@ import type { TifoSpec } from '../core/tifoSpec';
 // every page that talks to the API (performance plan P2.6); every use below
 // sits after an await already.
 import { tErrLater } from '../ui/i18n';
+// Every call below goes through it: the first one the server fails tells the page to ask what is down.
+import { isServerFault, setAccountUnread, watchedFetch as fetch } from './outage';
 /**
  * Browser client for the Tifo Maker API. Cells gzip client-side with
  * CompressionStream (a 60k design is ~300 B on the wire); thumbnails are
@@ -1457,8 +1459,12 @@ export interface Me {
 export async function fetchMe(): Promise<Me | null> {
   if (!token) return null;
   try {
-    return (await expectOk(await fetch(`${API}/me`, { headers: authHeaders(false) }))) as Me;
-  } catch {
+    const me = (await expectOk(await fetch(`${API}/me`, { headers: authHeaders(false) }))) as Me;
+    setAccountUnread(false);
+    return me;
+  } catch (e) {
+    // The server failing to look is not the answer "nobody": the header does not offer Sign up on it.
+    setAccountUnread(isServerFault(e));
     return null;
   }
 }

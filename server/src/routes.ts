@@ -870,6 +870,16 @@ export async function buildApp(
   /** May the stored content hashes be believed? (AppOptions.storedHashesTrusted) */
   const hashesTrusted = (): boolean => options.storedHashesTrusted?.() ?? true;
   const pdfPool = options.workers?.pdf ?? sharedPdfPool();
+  /**
+   * For a read whose failure is answered 404: an id the database refuses is
+   * nothing there, but a database that did not answer has not said so. That
+   * goes on to the error handler's 503. (On 24 December 2026 people were told
+   * that their own projects might have been deleted.)
+   */
+  const notFoundUnlessDown = (e: unknown): null => {
+    if (isDatabaseUnavailable(e)) throw e;
+    return null;
+  };
   /** A pool that cannot take or finish the task: the server is busy, try again. */
   const busy = (reply: FastifyReply): FastifyReply =>
     reply.code(503).send({ error: 'the server is busy, please try again', code: 'retry' });
@@ -1235,7 +1245,7 @@ export async function buildApp(
   // What is down, from memory (outage.ts), so it answers when the database
   // does not. Kept apart from /health on purpose: Railway restarts a server
   // whose /health fails, and a restart needs the database to boot.
-  app.get('/api/status', async () => options.outage?.status() ?? { ok: true, down: [], since: null, alerted: false });
+  app.get('/api/status', async () => options.outage?.status() ?? { ok: true, down: [], since: null, alerted: false, planned: null, note: null });
 
   // ---------- .tifo format validation (the ecosystem primitive) ----------
   // A generator (an LLM, a third-party tool) POSTs a .tifo document and gets
@@ -3830,8 +3840,8 @@ export async function buildApp(
     // And a comment must be on one: comment reports were never checked, so the
     // same flood came back through `targetType: "comment"` with random ids,
     // and 100 of them hid the real report (audit round five).
-    const designId = type === 'design' ? body.targetId : ((await options.social?.commentDesign(body.targetId).catch(() => null)) ?? null);
-    const target = designId ? await repo.get(designId).catch(() => null) : null;
+    const designId = type === 'design' ? body.targetId : ((await options.social?.commentDesign(body.targetId).catch(notFoundUnlessDown)) ?? null);
+    const target = designId ? await repo.get(designId).catch(notFoundUnlessDown) : null;
     if (!target || (!target.isPublic && !(reporterId && target.ownerId === reporterId))) return reply.code(404).send({ error: 'not found' });
     if (!firstToday(req, reporterId, `report:${type}:${body.targetId}`)) return { reportId: null, status: 'received' };
     const reportId = await repo.report(type, body.targetId, reporterId, body.reason.trim().slice(0, 500));
@@ -3884,7 +3894,7 @@ export async function buildApp(
       // day (see DESIGNS_PER_ACCOUNT above).
       if (badId(id, reply)) return;
       // Someone else's design is a 404 before anything else, as it always was.
-      const target = await repo.get(id).catch(() => null);
+      const target = await repo.get(id).catch(notFoundUnlessDown);
       if (!target || !ownsDesign(target, userId)) return reply.code(404).send({ error: 'not found or not yours' });
       const uploader = await accountOf(req, userId).catch(() => null);
       const admin = !!(await adminNameOf(userId, req));
@@ -3911,11 +3921,11 @@ export async function buildApp(
   // Serve a photo's bytes. Content type sniffed from magic bytes (JPEG/PNG/WebP).
   app.get('/api/photos/:photoId', async (req, reply) => {
     const { photoId } = req.params as { photoId: string };
-    const photo = await repo.getPhoto(photoId).catch(() => null);
+    const photo = await repo.getPhoto(photoId).catch(notFoundUnlessDown);
     if (!photo) return reply.code(404).send({ error: 'not found' });
     // The bytes need the same gate as the listing: a leaked photo id was enough
     // to pull an image off a design its owner had kept private.
-    const parent = await repo.get(photo.designId).catch(() => null);
+    const parent = await repo.get(photo.designId).catch(notFoundUnlessDown);
     if (!parent) return reply.code(404).send({ error: 'not found' });
     if (!parent.isPublic) {
       const viewer = await userOf(req);
@@ -4171,7 +4181,7 @@ export async function buildApp(
   app.get('/api/admin/photos/:photoId/image', async (req, reply) => {
     if (!(await requireModerator(req, reply))) return;
     const { photoId } = req.params as { photoId: string };
-    const photo = await repo.getPhoto(photoId).catch(() => null);
+    const photo = await repo.getPhoto(photoId).catch(notFoundUnlessDown);
     if (!photo) return reply.code(404).send({ error: 'not found' });
     const b = photo.image;
     const type =
@@ -4187,7 +4197,7 @@ export async function buildApp(
   app.get('/api/admin/designs/:id/thumbnail.png', async (req, reply) => {
     if (!(await requireModerator(req, reply))) return;
     const { id } = req.params as { id: string };
-    const png = await repo.getThumbnail(id).catch(() => null);
+    const png = await repo.getThumbnail(id).catch(notFoundUnlessDown);
     if (!png) return reply.code(404).send({ error: 'no thumbnail' });
     return reply.header('content-type', 'image/png').header('cache-control', 'private, no-store').send(png);
   });
@@ -4216,7 +4226,7 @@ export async function buildApp(
   // Public profile: a user's published designs + the public designs they liked.
   app.get('/api/users/:id/profile', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const user = await auth.getUserById(id).catch(() => null);
+    const user = await auth.getUserById(id).catch(notFoundUnlessDown);
     if (!user) return reply.code(404).send({ error: 'not found' });
     const viewerId = await userOf(req);
     // Their public designs, asked for as such: owner AND public, in SQL, at
@@ -4380,13 +4390,13 @@ export async function buildApp(
   };
   const getVisible = async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.params as { id: string };
-    return visibleFor(req, reply, await repo.get(id).catch(() => null));
+    return visibleFor(req, reply, await repo.get(id).catch(notFoundUnlessDown));
   };
 
   /** Load + ownership check for mutations. Sends 404/401/403 itself. */
   const getOwned = async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.params as { id: string };
-    const rec = await repo.get(id).catch(() => null);
+    const rec = await repo.get(id).catch(notFoundUnlessDown);
     const userId = await userOrRetry(req, reply);
     if (userId === undefined) return null;
     if (!rec || (!rec.isPublic && !ownsDesign(rec, userId))) {
@@ -4438,7 +4448,7 @@ export async function buildApp(
   app.get('/api/designs/:id/scene', async (req, reply) => {
     const { id } = req.params as { id: string };
     // Who may see it, and the stored scene's hash: not the scene (P2.5).
-    const v = await visibleFor(req, reply, await repo.getSceneMeta(id).catch(() => null));
+    const v = await visibleFor(req, reply, await repo.getSceneMeta(id).catch(notFoundUnlessDown));
     if (!v) return;
     if (!v.rec.hasScene) return { sceneGzB64: null };
     // The layer stack (the owner's own pictures, as uploaded) is the owner's,
@@ -4562,7 +4572,7 @@ export async function buildApp(
     const trusted = hashesTrusted();
     if (trusted && typeof req.headers['if-none-match'] === 'string') {
       // Asked conditionally: visibility and the hash, not the picture.
-      const v = await visibleFor(req, reply, await repo.getThumbnailMeta(id).catch(() => null));
+      const v = await visibleFor(req, reply, await repo.getThumbnailMeta(id).catch(notFoundUnlessDown));
       if (!v) return;
       if (v.rec.isPublic && v.rec.hash && ifNoneMatch(req, etagOf(v.rec.hash))) {
         // The same headers as the 200 it stands for.
@@ -4571,7 +4581,7 @@ export async function buildApp(
     }
     // The picture, read together with who may see it, and the rule applied
     // to that read: a design made private a moment ago is refused here too.
-    const v = await visibleFor(req, reply, await repo.getThumbnailRow(id).catch(() => null));
+    const v = await visibleFor(req, reply, await repo.getThumbnailRow(id).catch(notFoundUnlessDown));
     if (!v) return;
     const png = v.rec.png;
     if (!png) return reply.code(404).send({ error: 'no thumbnail' });

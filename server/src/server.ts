@@ -29,7 +29,7 @@ import { randomCursorKey, storedCursorKey } from './feedCursor';
 import { runRetention } from './retention';
 import { SocMonitor, socKeyFrom } from './soc';
 import { createPool, databaseProbe, gatePool } from './db';
-import { OutageMonitor } from './outage';
+import { OutageMonitor, PROBE_EVERY_MS } from './outage';
 import { MemorySocRepository, PgSocRepository } from './socRepo';
 
 /**
@@ -124,6 +124,10 @@ async function main(): Promise<void> {
     alertTo: process.env.OUTAGE_ALERT_TO || process.env.SECURITY_ALERT_TO,
     pushUrl: process.env.OUTAGE_PUSH_URL,
     publicUrl: process.env.PUBLIC_URL,
+    planned: process.env.PLANNED_WORK,
+    note: process.env.OUTAGE_NOTE,
+    // The browser suite (e2e-outage.mjs) looks more often; production never does.
+    ...(process.env.NODE_ENV !== 'production' ? { everyMs: envNum('OUTAGE_PROBE_MS', PROBE_EVERY_MS, 200) } : {}),
   });
   // Founder emails go out only while email is really delivered. Two switches for the browser suite
   // (e2e-launch.mjs), which neither works in production: LAUNCH_MAIL_TO_LOG=on lets the development sender
