@@ -5306,7 +5306,7 @@ async function makeDesign(app: FastifyInstance, token: string, isPublic = false)
       assert.equal((await app.inject({ method: 'GET', url })).headers['cache-control'], 'no-cache', `${url}: pages are revalidated every time`);
     }
     // The server never names the boot script: the build may give it a hashed name.
-    for (const f of listDir('server/src')) check(!readFileSync(`server/src/${f}`, 'utf8').includes('theme-boot'), `server/src/${f} does not hard-code theme-boot.js`);
+    for (const f of (listDir('server/src', { recursive: true }) as string[]).filter((n) => /\.[a-z]+$/.test(n))) check(!readFileSync(`server/src/${f}`, 'utf8').includes('theme-boot'), `server/src/${f} does not hard-code theme-boot.js`);
     await app.close();
     console.log('  P1.29 static: pictures, icons and robots.txt an hour (+ a day stale-while-revalidate); pages and unhashed scripts max-age=0');
   }
@@ -5841,7 +5841,7 @@ async function makeDesign(app: FastifyInstance, token: string, isPublic = false)
     await buffer.flush();
     assert.equal(logged.length, 1, 'and not again');
     // A write that fails is logged and dropped, not retried.
-    const store = (recordMany: (rows: unknown[]) => Promise<void>) => ({ recordMany, record: (v: never) => inner.record(v), summary: (d: number) => inner.summary(d), purge: () => inner.purge() });
+    const store = (recordMany: (rows: unknown[]) => Promise<void>) => ({ recordMany, record: (v: never) => inner.record(v), summary: (d: number) => inner.summary(d), purge: () => inner.purge(), perDay: (a: string, b: string) => inner.perDay(a, b), oneDay: (d: string) => inner.oneDay(d), firstAt: () => inner.firstAt(), silences: (a: string, b: string, h: number) => inner.silences(a, b, h) });
     const failing = new BatchedTrafficRepository(store(async () => { throw new Error('connection terminated'); }), { log: (m) => logged.push(m) });
     await failing.record(waiting[0]?.visit as never);
     await failing.flush();

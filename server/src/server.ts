@@ -31,6 +31,7 @@ import { SocMonitor, socKeyFrom } from './soc';
 import { createPool, databaseProbe, gatePool } from './db';
 import { OutageMonitor, PROBE_EVERY_MS } from './outage';
 import { MemorySocRepository, PgSocRepository } from './socRepo';
+import { PgDayStore } from './dayStats';
 
 /**
  * Production bootstrap.
@@ -305,6 +306,7 @@ async function main(): Promise<void> {
       stadiums,
       stats: new PgAdminStatsRepository(maint), // the dashboard's aggregates, admin only
       traffic,
+      dayStore: new PgDayStore(maint), // the calendar's counts, admin only
       feedback,
       featured,
       feedbackTo: process.env.FEEDBACK_TO,

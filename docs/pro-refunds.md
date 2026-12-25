@@ -10,7 +10,7 @@ Code: `server/src/payments.ts` (the section "refunds, told and asked for"),
 `src/ui/proAccount.ts` (the account page), `src/ui/proPurchases.ts` (its
 purchases list, downloaded only by an account with an order or a refund to
 show, so the page starts no heavier for anyone else), `src/ui/proCards.ts`
-(`mountRefundCard`, the one-time card on My projects), `adminPage.ts` (the
+(`mountRefundCard`, the one-time card on My projects), `admin/client/orders.ts` (the
 queue). Tests: `server/test/payments3.test.mts`, `e2e-pay-account.mjs`.
 
 ## What a refund does now

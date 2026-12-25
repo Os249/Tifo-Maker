@@ -219,7 +219,9 @@ const readCard = (p) => p.evaluate(() => ({
   check('and which door the request came through', ai.who.some((w) => /admin password/.test(w)), ai.who.join(' | '));
 
   // Phone width: no sideways scroll on the queue.
+  // The menu is a sheet there, opened from the bar at the bottom.
   await p.setViewportSize({ width: 390, height: 844 });
+  await p.click('#menu');
   await p.click('.tab[data-tab="review"]');
   check('on a phone the queue fits the width', await p.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 0));
   await p.context().close();

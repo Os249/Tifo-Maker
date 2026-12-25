@@ -104,7 +104,7 @@ export function securityPosture(input: PostureInput): PostureCheck[] {
   const baseState: PostureState = mode.kind === 'hops' && mode.hops >= 2 ? 'bad' : mode.kind === 'none' && prod ? 'warn' : mode.kind === 'cloudflare' && !originSecret ? 'warn' : 'good';
   const baseDetail = mode.kind === 'cloudflare'
     ? originSecret
-      ? 'Cloudflare mode: the extra hop is believed only from Cloudflare’s published addresses, and the origin answers only requests that carry ORIGIN_SECRET.'
+      ? 'Cloudflare mode: the extra hop is believed only from Cloudflare’s published addresses, and the origin answers only requests that carry ORIGIN_SECRET. With that proof, the visitor’s address is the one Cloudflare states (CF-Connecting-IP).'
       : 'Cloudflare mode: the extra hop is believed only from Cloudflare’s published addresses. The origin is not locked: anyone can still reach Railway directly, around Cloudflare. Set ORIGIN_SECRET and the Transform Rule that sends it (CLOUDFLARE.md).'
     : mode.kind === 'none'
       ? prod

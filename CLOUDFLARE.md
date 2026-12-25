@@ -52,7 +52,8 @@ TRUST_PROXY=cloudflare
 
 - Unset (or `1`): the server takes Cloudflare's edge for the visitor. Everyone behind one Cloudflare data centre shares one set of rate limits (300 a minute, 10 sign-ins a minute): a self-inflicted outage for a whole country. The server notices: a request carrying `cf-ray` while the mode is not `cloudflare` writes a warning to the log (at most once a minute) and turns the posture panel's *Client address* row red.
 - `2`: believes the extra hop whoever wrote it. Cloudflare does not stop anyone connecting to Railway directly, so a script that skips Cloudflare picks its own address on every request and is never rate limited.
-- `cloudflare`: believes the extra hop only when the connection really came from one of Cloudflare's published ranges (the list is in `server/src/proxyTrust.ts`). Only then is `CF-IPCountry` believed. `CF-Connecting-IP`, `True-Client-IP` and `X-Real-IP` are never used for anything.
+- `cloudflare`: believes the extra hop only when the connection really came from one of Cloudflare's published ranges (the list is in `server/src/proxyTrust.ts`). Only then is `CF-IPCountry` believed.
+- `cloudflare` **with `ORIGIN_SECRET` set** (how the live site runs): a request that carries the right secret came through this zone, so the visitor's address is `CF-Connecting-IP`, which Cloudflare writes itself over anything the caller sent. Without the right secret the header is ignored and the request is refused. This matters because Railway now puts an address of its own network last in `X-Forwarded-For` (found December 2026), so the hop rule alone saw many visitors as one. `True-Client-IP` and `X-Real-IP` are never used for anything.
 
 Railway redeploys when you save a variable.
 

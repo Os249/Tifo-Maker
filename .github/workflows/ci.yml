@@ -73,6 +73,12 @@ jobs:
       - name: Outage monitor tests (Postgres)
         run: npm run test:outage
 
+      - name: Who a request came from (rate limits, visitor counts)
+        run: npm run test:address
+
+      - name: The figures of each day (/admin's calendar)
+        run: npm run test:days
+
       - name: Email tests
         run: npm run test:email
 

@@ -132,7 +132,7 @@ can hurt real visitors.
 - The headers: `test:security` pins them byte for byte; a change there must
   only ever tighten them.
 
-**Client and admin pages** (`src/`, `server/src/adminPage.ts`)
+**Client and admin pages** (`src/`, `server/src/admin/`)
 - Every `innerHTML`, attribute and URL built from user data goes through
   `escapeHtml` (`src/core/escape.ts`) or `textContent`.
 - The CSP (set in `server/src/routes.ts`) still has no `unsafe-inline` for
@@ -298,7 +298,9 @@ applies it.
 **The origin lock.** With `ORIGIN_SECRET` set, every request but `GET /health`
 must carry it in `x-origin-secret` (Cloudflare adds it; see `CLOUDFLARE.md`).
 It is compared in constant time, removed from the request before any route sees
-it, and never logged. A request without it gets a 403 with the usual security
+it, and never logged. In `cloudflare` mode a request that carries it is also
+the only one whose `CF-Connecting-IP` is believed, and that address is what the
+rate limits, the visitor counts and the logs go by. A request without it gets a 403 with the usual security
 headers and `no-store`, counted in the rate limit like any other. Cloudflare's
 headers arriving while `TRUST_PROXY` is not `cloudflare` make the posture row
 at least a **check**, never kinder than it was (a plain `TRUST_PROXY=2` stays
@@ -374,7 +376,7 @@ have turned a person's erasure into an error.
 | AI daily budget (`ai_budget`) | 400 days | The budget reads today's row only. |
 | Shares (`design_shares`) | **400 days** raw, then one row per UTC day, design, platform and kind (`design_shares_daily`, deleted with the design) | The sharing panel's windows reach back 365 days at most; a design's own counts and the all-time total add the rollup. |
 | Funnel events (`events`) | 400 days (unchanged) | The funnel reads 365 days at most, the overview 30. |
-| Page views (`visits`) | visitor key 2 days, rows 180 days, daily visitor counts 180 days (unchanged) | See `legal.html`: the key exists only to count a day's returning visitors. |
+| Page views (`visits`) | visitor key 2 days, rows 180 days, daily visitor counts 180 days (unchanged). Since 25 Dec 2026 a bot's row also carries its coarse name (`bot_name`, never set for a person) and the day its number of different bots | See `legal.html`: the key exists only to count a day's returning visitors. |
 | Security log (`soc_*`) | 30 days (unchanged) | The Security tab's longest view is 30 days. Rate-limit counters are in the process's memory, never in the database, so no sweep touches them. |
 | Trash | 30 days (unchanged) | The Projects page promises 30. |
 | Revisions | the latest 200 per design (unchanged) | The history list shows 200. |

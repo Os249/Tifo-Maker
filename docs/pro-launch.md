@@ -10,7 +10,7 @@ tests no launch is recorded, nobody becomes a founder and no email is sent.
 Code: `server/src/proLaunch.ts` (the rules, with the long note),
 `launchRepo.ts` (the store), `launchRoutes.ts`, `proLaunchMail.ts` (the
 email), `payments.ts` and `payRepo.ts` (the bonus at the moment an order is
-paid), `src/proPage.ts`, `src/ui/proAccount.ts`, `adminPage.ts`. Tests:
+paid), `src/proPage.ts`, `src/ui/proAccount.ts`, `admin/client/pro.ts`. Tests:
 `server/test/launch.test.mts` (`npm run test:launch`), `e2e-launch.mjs`.
 
 ## The variables
