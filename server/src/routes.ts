@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { isDatabaseUnavailable } from './db';
+import type { OutageView } from './outage';
 import { OneLineLogController, redactUrl, requestLine, watchResponse } from './requestLog';
 import { readFileSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
@@ -380,6 +381,8 @@ export interface AppOptions {
   verifyResendCooldownMs?: number;
   /** Security monitor behind /admin#security. When present, /api/admin/soc is enabled. */
   soc?: SocMonitor;
+  /** What is down right now (outage.ts). When present, /api/status says so and failed answers carry `x-outage`. */
+  outage?: OutageView & { report(part: 'email' | 'payments', ok: boolean): void };
   /** Which store the repositories use, for the posture panel. */
   database?: 'postgres' | 'memory';
   /**
@@ -569,6 +572,9 @@ export async function buildApp(
     if (!reply.hasHeader('cache-control') && (path.startsWith('/api/') || req.url.startsWith('/api/') || reply.statusCode >= 400)) {
       reply.header('cache-control', 'no-store');
     }
+    // An open page learns here that the site is down, from the first request
+    // of its own that fails: it asks nothing extra while all is well.
+    if (reply.statusCode >= 500 && options.outage?.databaseDown()) reply.header('x-outage', 'database');
     return payload;
   });
 
@@ -1226,6 +1232,11 @@ export async function buildApp(
 
   app.get('/health', async () => ({ ok: true }));
 
+  // What is down, from memory (outage.ts), so it answers when the database
+  // does not. Kept apart from /health on purpose: Railway restarts a server
+  // whose /health fails, and a restart needs the database to boot.
+  app.get('/api/status', async () => options.outage?.status() ?? { ok: true, down: [], since: null, alerted: false });
+
   // ---------- .tifo format validation (the ecosystem primitive) ----------
   // A generator (an LLM, a third-party tool) POSTs a .tifo document and gets
   // back { valid, errors[] } WITHOUT saving anything — the tight write→validate→
@@ -1691,7 +1702,7 @@ export async function buildApp(
       options.payments,
       proService,
       // The webhook-only mode (MOYASAR_VERIFY=webhook) runs with no secret key on the server: no client is made.
-      options.moyasar ?? (moyasarKeyKind() && verifyMode() === 'api' ? new MoyasarClient(moyasarKey, { base: moyasarBase, fetch: moyasarFetch }) : null),
+      options.moyasar ?? (moyasarKeyKind() && verifyMode() === 'api' ? new MoyasarClient(moyasarKey, { base: moyasarBase, fetch: moyasarFetch, onResult: (ok) => options.outage?.report('payments', ok) }) : null),
       {
         base: payBase,
         founders: launchService ?? undefined,

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -27,7 +28,8 @@ import { applyForeignKeyIndexes, applyMaintenanceIndexes, HASH_RECOMPUTE_TASK, h
 import { randomCursorKey, storedCursorKey } from './feedCursor';
 import { runRetention } from './retention';
 import { SocMonitor, socKeyFrom } from './soc';
-import { createPool } from './db';
+import { createPool, databaseProbe, gatePool } from './db';
+import { OutageMonitor } from './outage';
 import { MemorySocRepository, PgSocRepository } from './socRepo';
 
 /**
@@ -110,7 +112,19 @@ async function main(): Promise<void> {
   let seedRepos: { designs: DesignRepository; auth: AuthRepository } | null = null;
   // One sender for account mail and security alerts, so the email tab's
   // delivery counts cover both.
-  const emailSender = createEmailSender();
+  const emailSender = createEmailSender((ok) => outage.report('email', ok));
+  // What is down, kept in memory, and the alerts about it (outage.ts). Asks
+  // nothing until the site is up: start() is after listen, below.
+  let probeDatabase = async (): Promise<void> => {};
+  let cutDatabase = (): void => {};
+  const outage = new OutageMonitor({
+    probe: () => probeDatabase(),
+    onDatabaseDown: () => cutDatabase(),
+    sender: emailSender,
+    alertTo: process.env.OUTAGE_ALERT_TO || process.env.SECURITY_ALERT_TO,
+    pushUrl: process.env.OUTAGE_PUSH_URL,
+    publicUrl: process.env.PUBLIC_URL,
+  });
   // Founder emails go out only while email is really delivered. Two switches for the browser suite
   // (e2e-launch.mjs), which neither works in production: LAUNCH_MAIL_TO_LOG=on lets the development sender
   // (the log) stand in for delivery, and LAUNCH_JOB=off leaves the launch job to be run from /admin.
@@ -122,6 +136,7 @@ async function main(): Promise<void> {
     sender: emailSender,
     alertTo: process.env.SECURITY_ALERT_TO,
     publicUrl: process.env.PUBLIC_URL,
+    alsoTest: () => outage.sendTest(),
   };
   let maintenancePool: pg.Pool | null = null;
   // Page views wait here and are written every five seconds (performance plan
@@ -136,7 +151,17 @@ async function main(): Promise<void> {
     const pool = createPool(process.env.DATABASE_URL, 'app');
     const maint = createPool(process.env.DATABASE_URL, 'maintenance');
     maintenancePool = maint;
+    probeDatabase = databaseProbe(process.env.DATABASE_URL, pool);
+    const gates = [pool, maint].map((p) => gatePool(p, () => outage.databaseDown()));
+    cutDatabase = () => gates.forEach((g) => g.cut());
     const { ledger, report: schemaReport } = await applySchema(maint);
+    // One message to a phone channel the first time the server sees it, so the
+    // owner knows it works before it is needed. The ledger keeps only a hash.
+    afterListen.push(async () => {
+      if (!outage.channels.push) return;
+      const task = `outage-alerts-on-${createHash('sha256').update(process.env.OUTAGE_PUSH_URL!.trim()).digest('hex').slice(0, 16)}`;
+      if (!ledger.has(task) && (await outage.sendTest())) await ledger.mark(task);
+    });
     // The repositories' own tables go through the same ledger.
     const ddl = (sql: string): Promise<unknown> => ledger.run(sql);
     // Community stadium submissions — best-effort table init so a schema slip here
@@ -281,6 +306,7 @@ async function main(): Promise<void> {
       feedbackTo: process.env.FEEDBACK_TO,
       aiAlertTo: process.env.AI_ALERT_TO || process.env.SECURITY_ALERT_TO,
       emailSender,
+      outage,
       publicUrl: process.env.PUBLIC_URL,
       verifyResendCooldownMs: envNum('VERIFY_RESEND_COOLDOWN_MS', 60_000, 0, 3_600_000),
       soc,
@@ -333,6 +359,7 @@ async function main(): Promise<void> {
       feedbackTo: process.env.FEEDBACK_TO,
       aiAlertTo: process.env.AI_ALERT_TO || process.env.SECURITY_ALERT_TO,
       emailSender,
+      outage,
       publicUrl: process.env.PUBLIC_URL,
       verifyResendCooldownMs: envNum('VERIFY_RESEND_COOLDOWN_MS', 60_000, 0, 3_600_000),
       soc: new SocMonitor({ ...socOptions, repo: new MemorySocRepository() }),
@@ -347,6 +374,7 @@ async function main(): Promise<void> {
 
   const port = envNum('PORT', 8787, 1, 65535);
   await app.listen({ port, host: '0.0.0.0' });
+  outage.start();
 
   // Railway stops the old container with SIGTERM on every deploy. Without a
   // handler Node exits on the spot: requests in flight are cut, a reset email
@@ -356,6 +384,7 @@ async function main(): Promise<void> {
     process.once(signal, () => {
       console.log(`[tifo] ${signal}: closing (in-flight requests, queued email, security log, page views)`);
       setTimeout(() => process.exit(0), 10_000).unref();
+      outage.stop();
       // The requests first (their page views join the buffer as they finish),
       // then one last write of the buffered page views, at most 2 s of it.
       const lastVisits = (): Promise<void> => visitBuffer?.close(2_000) ?? Promise.resolve();

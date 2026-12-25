@@ -70,6 +70,9 @@ jobs:
       - name: Security operations (SOC) tests
         run: npm run test:soc
 
+      - name: Outage monitor tests (Postgres)
+        run: npm run test:outage
+
       - name: Email tests
         run: npm run test:email
 

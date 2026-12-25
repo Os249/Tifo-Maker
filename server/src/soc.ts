@@ -238,6 +238,8 @@ export interface SocMonitorOptions {
   /** 0 disables the timer; tests call flush() themselves. */
   flushMs?: number;
   log?: (message: string) => void;
+  /** Run beside the Security tab's test alert: the outage alerts' own test push. */
+  alsoTest?: () => unknown;
 }
 
 export class SocMonitor {
@@ -250,6 +252,7 @@ export class SocMonitor {
   private readonly now: () => number;
   private readonly log: (message: string) => void;
   private readonly timer: NodeJS.Timeout | null;
+  private readonly alsoTest?: () => unknown;
 
   private pending = new Map<string, SocEventRow>();
   /** minute -> "kind|source" -> count, the last hour, for the rules. */
@@ -278,6 +281,7 @@ export class SocMonitor {
     this.publicUrl = (opts.publicUrl ?? 'https://tifomaker.org').replace(/\/+$/, '');
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? ((m) => console.warn(m));
+    this.alsoTest = opts.alsoTest;
     this.startedAt = this.now();
     const every = opts.flushMs ?? FLUSH_MS;
     this.timer = every > 0 ? setInterval(() => void this.flush(), every) : null;
@@ -417,6 +421,7 @@ export class SocMonitor {
 
   /** One real alert email, so the address and the provider are proven before an attack. */
   async sendTestAlert(): Promise<{ ok: boolean; error?: string }> {
+    void this.alsoTest?.();
     if (!this.alertTo) return { ok: false, error: 'SECURITY_ALERT_TO is not set, so alerts have nowhere to go' };
     if (!this.sender) return { ok: false, error: 'no email sender is configured' };
     const stamp = new Date(this.now()).toISOString();

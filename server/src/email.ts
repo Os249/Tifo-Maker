@@ -89,20 +89,32 @@ export function emailHealth(): EmailHealth {
  * bookkeeping, and means a provider added later is measured for free.
  */
 class RecordingSender implements EmailSender {
-  constructor(private readonly inner: EmailSender) {}
+  constructor(private readonly inner: EmailSender, private readonly onResult?: (ok: boolean) => void) {}
 
   async send(msg: EmailMessage): Promise<void> {
     try {
       await this.inner.send(msg);
       health.sent++;
       health.lastSentAt = new Date().toISOString();
+      this.onResult?.(true);
     } catch (err) {
       health.failed++;
       health.lastError = String((err as Error)?.message ?? err).slice(0, 400);
       health.lastErrorAt = new Date().toISOString();
+      if (isProviderFault(err)) this.onResult?.(false);
       throw err;
     }
   }
+}
+
+/**
+ * Did the mail service fail, or was this one message refused? An address it
+ * will not take (400, 422) says nothing about the next person's code. A key,
+ * domain or quota problem (401, 403, 429), a 5xx or no answer at all does.
+ */
+export function isProviderFault(err: unknown): boolean {
+  const status = Number(/^resend send failed: (\d{3})\b/.exec(String((err as Error)?.message ?? err))?.[1] ?? 0);
+  return status === 0 || status >= 500 || [401, 403, 408, 429].includes(status);
 }
 
 /** Dev/test fallback: logs instead of sending. Never throws. */
@@ -160,7 +172,7 @@ export class ResendEmailSender implements EmailSender {
  * set; otherwise the console sender (so the app runs without email configured).
  * EMAIL_PROVIDER can force a provider later (e.g. 'postmark') as we add adapters.
  */
-export function createEmailSender(): EmailSender {
+export function createEmailSender(onResult?: (ok: boolean) => void): EmailSender {
   const from = process.env.EMAIL_FROM?.trim() || DEFAULT_FROM;
   const replyTo = process.env.EMAIL_REPLY_TO?.trim() || undefined;
   const key = process.env.RESEND_API_KEY;
@@ -168,5 +180,5 @@ export function createEmailSender(): EmailSender {
   health.replyTo = replyTo ?? null;
   health.provider = key ? 'resend' : 'console';
   health.delivering = !!key;
-  return new RecordingSender(key ? new ResendEmailSender(key, from, replyTo) : new ConsoleEmailSender());
+  return new RecordingSender(key ? new ResendEmailSender(key, from, replyTo) : new ConsoleEmailSender(), onResult);
 }

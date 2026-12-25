@@ -253,6 +253,8 @@ export interface MoyasarClientOptions {
   /** How the API is reached: the platform's fetch, or one that goes through the fixed-IP proxy (moyasarProxy.ts). */
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Told whether Moyasar answered, for the outage monitor. A refused card or a bad id is an answer. */
+  onResult?: (ok: boolean) => void;
 }
 
 export class MoyasarClient implements MoyasarApi {
@@ -260,12 +262,14 @@ export class MoyasarClient implements MoyasarApi {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private readonly auth: string;
+  private readonly onResult: (ok: boolean) => void;
 
   constructor(secretKey: string, opts: MoyasarClientOptions = {}) {
     this.auth = `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`;
     this.base = (opts.base ?? MOYASAR_API).replace(/\/+$/, '');
     this.fetchFn = opts.fetch ?? fetch;
     this.timeoutMs = opts.timeoutMs ?? 15_000;
+    this.onResult = opts.onResult ?? (() => {});
   }
 
   private async call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
@@ -282,9 +286,11 @@ export class MoyasarClient implements MoyasarApi {
       // A timeout or a network failure: no status, and nothing of the request in the message.
       // A proxy that fails (MOYASAR_PROXY_URL) says only that: its address holds a password.
       const name = (e as Error).name;
+      this.onResult(false);
       throw new MoyasarError(0, name === 'TimeoutError' ? 'timeout' : name === 'ProxyError' ? 'proxy' : 'network');
     }
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    this.onResult(res.status < 500 && res.status !== 401 && res.status !== 403);
     if (!res.ok) throw new MoyasarError(res.status, str(data?.type).slice(0, 60));
     return data;
   }
