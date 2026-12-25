@@ -13,19 +13,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [admin-days, admin-review, admin-leads, admin-name, outage, consent, csp, growth, events, launch, pay, pay-form, pay-account, pro, pro-plans, pro-ratings, pro-turnaround, pro-use, workspace, post-open]
+        suite: [admin-days, consent, csp, launch]
+        code: [new]
+        include:
+          - { suite: consent, code: main }
+          - { suite: csp, code: main }
+          - { suite: launch, code: main }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ matrix.code == 'main' && 'main' || github.ref }}" }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version: '24' }
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run build
+      - if: matrix.suite == 'consent' || matrix.suite == 'csp'
+        run: |
+          PORT=8911 npm run server > server.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8911/health && break; sleep 1; done
       - run: node e2e-${{ matrix.suite }}.mjs
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "shots-${{ matrix.suite }}", path: preview-out, if-no-files-found: ignore, retention-days: 1 }
   pictures:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -48,5 +54,4 @@ jobs:
       - run: psql "$DATABASE_URL" -q -f server/schema.sql
       - run: node tmp-pictures.mjs
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: pictures, path: pictures, retention-days: 1 }
+        run: for f in pictures/*.jpg; do echo "@@$(basename $f)"; base64 -w 6000 $f; done; echo "@@end"

@@ -13,16 +13,16 @@ for (const [name, w, h] of [['desktop', 1440, 900], ['tablet', 900, 1100], ['pho
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, timezoneId: 'Asia/Riyadh', deviceScaleFactor: name === 'phone' ? 2 : 1, ...(name === 'phone' ? { isMobile: true, hasTouch: true } : {}) });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => console.log('PAGEERROR', name, e.message));
-  await p.goto(B + '/admin'); await p.screenshot({ path: `pictures/${name}-login.png` });
+  await p.goto(B + '/admin'); await p.screenshot({ path: `pictures/${name}-login.jpg`, type: 'jpeg', quality: 72 });
   await p.fill('#p', PW); await p.evaluate(() => document.getElementById('login-form').requestSubmit()); await p.waitForSelector('.heroes');
   for (const id of ['board', 'days', 'days/2026-12-18', 'days/2026-12-24', 'traffic', 'funnel', 'pro', 'orders', 'members', 'ai', 'review', 'feedback', 'library', 'security', 'email', 'events', 'prices']) {
     await p.evaluate((x) => { location.hash = x; }, id); await p.waitForTimeout(900);
     const f = id.replace('/', '-');
-    await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: `pictures/${name}-${f}.png` });
-    await p.screenshot({ path: `pictures/${name}-${f}-full.png`, fullPage: true });
+    await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: `pictures/${name}-${f}.jpg`, type: 'jpeg', quality: 72 });
+    await p.screenshot({ path: `pictures/${name}-${f}-full.jpg`, type: 'jpeg', quality: 72, fullPage: true });
   }
-  if (name === 'desktop') { await p.evaluate(() => { location.hash = 'board'; }); await p.waitForTimeout(500); await p.hover('.chart button.col[data-day="2026-12-18"]'); await p.screenshot({ path: 'pictures/desktop-tip.png' }); }
-  if (name === 'phone') { await p.tap('#menu'); await p.waitForTimeout(200); await p.screenshot({ path: 'pictures/phone-menu.png' }); }
+  if (name === 'desktop') { await p.evaluate(() => { location.hash = 'board'; }); await p.waitForTimeout(500); await p.hover('.chart button.col[data-day="2026-12-18"]'); await p.screenshot({ path: 'pictures/desktop-tip.jpg', type: 'jpeg', quality: 72 }); }
+  if (name === 'phone') { await p.tap('#menu'); await p.waitForTimeout(200); await p.screenshot({ path: 'pictures/phone-menu.jpg', type: 'jpeg', quality: 72 }); }
   await ctx.close();
 }
 await browser.close(); s.kill(); process.exit(0);
