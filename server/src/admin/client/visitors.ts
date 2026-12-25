@@ -78,8 +78,8 @@ function trafficSection(tr, days){
   var hasCountries = tr.countries && tr.countries.length;
   html += '<div class="grid ' + (hasCountries ? 'three' : 'two') + '">';
   if (hasCountries) html += barList('Countries', 'from the edge network', tr.countries.map(function(c){ return { key: countryName(c.key), visits: c.visits }; }));
-  html += barList('Languages', 'browser language - the best reach signal available without country data', tr.languages);
-  html += barList('Devices', 'desktop vs phone vs tablet', tr.devices);
+  html += barList('Languages', 'the language of their browser', tr.languages.map(function(c){ return { key: languageName(c.key), visits: c.visits }; }));
+  html += barList('Devices', '', tr.devices, DEVICE_LABEL);
   html += '</div>';
   if (!hasCountries){
     html += '<p class="note">Country data needs an edge that sets <code>CF-IPCountry</code>. Putting Cloudflare in front turns it on and costs nothing; see <code>CLOUDFLARE.md</code>.</p>';

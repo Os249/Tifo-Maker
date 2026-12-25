@@ -53,14 +53,14 @@ function boardSection(){
   for (var i = 0; i < keys.length; i++) html += heroCard(keys[i], DAYS.today, { spark: true, go: true });
   html += '</div>' + gapNote(DAYS.today) + waitingHtml();
 
-  html += '<h2 class="sec">The last 30 days <span class="hint">press a bar to open its day</span></h2><div class="grid two">';
+  html += '<h2 class="sec">The last 30 days <span class="hint">press a bar to open its day</span></h2><div class="grid pair">';
   html += dayChart(['visitors'], 30) + dayChart(['signups'], 30) + dayChart(['designs'], 30) + dayChart(['income'], 30);
   html += '</div>';
 
   html += '<h2 class="sec">Pro and money</h2><div class="grid three">' + proHeadline() + '</div>';
 
   var drafts = Math.max(0, (t.designs || 0) - (t.publicDesigns || 0) - (t.trashedDesigns || 0));
-  html += '<h2 class="sec">The site so far <span class="hint">all time</span></h2><div class="grid three">';
+  html += '<h2 class="sec">The site so far <span class="hint">all time</span></h2><div class="grid tight">';
   html += stat(t.users, 'accounts', 'Signed up', fmt(r7.signups) + ' in the last 7 days', 'Every account that exists now. A deleted account leaves this number.');
   html += stat(t.designs, 'designs', 'Saved', fmt(t.publicDesigns) + ' published, ' + fmt(drafts) + ' private, ' + fmt(t.trashedDesigns) + ' in the Trash',
     'Every design row: private drafts, published ones and ones in the Trash (kept 30 days, then removed for good). ' + fmt(r7.designs) + ' were made in the last 7 days.');

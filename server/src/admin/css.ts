@@ -62,6 +62,7 @@ export const ADMIN_CSS = `
   .pill.warn{ background:var(--gold); color:#2a1d00; }
   .foot{ margin-top:auto; padding-top:16px; display:grid; gap:4px; }
   .foot button{ text-align:left; }
+  .foot .badge{ justify-self:start; margin:0 0 4px 10px; }
   .bar{ display:none; }
 
   main{ max-width:1240px; padding:22px 32px 72px; min-width:0; }
@@ -82,13 +83,17 @@ export const ADMIN_CSS = `
   /* ---- headings, cards, figures ---- */
   h2.sec{ font-size:17px; letter-spacing:-.01em; font-weight:650; margin:36px 0 12px; display:flex; align-items:baseline; gap:6px 10px; flex-wrap:wrap; scroll-margin-top:16px; }
   h2.sec:first-child{ margin-top:4px; }
+  #day-month h2.sec:first-child{ margin-top:36px; }
   h2.sec .hint, h3.sub .hint{ font-weight:400; color:var(--dim); font-size:12.5px; letter-spacing:0; }
   h3.sub{ font-size:14px; margin:24px 0 10px; font-weight:600; display:flex; align-items:baseline; gap:9px; flex-wrap:wrap; }
   .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(172px,1fr)); gap:12px; }
   .grid.two{ grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr)); }
   .grid.three{ grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); }
+  .grid.pair{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .grid.tight{ grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); }
   .grid + .grid, .card + .grid, .grid + .card, .card + .card{ margin-top:12px; }
   .card{ background:var(--bg2); border:1px solid var(--line); border-radius:var(--r); padding:15px 16px; min-width:0; }
+  .grid + div > .card:first-child, .grid + .chart{ margin-top:12px; }
   .grid > .card + .card, .grid > .card{ margin-top:0; }
   .k-val{ font-size:25px; font-weight:700; line-height:1.15; letter-spacing:-.02em; }
   .k-val .k-unit{ font-size:13px; font-weight:500; letter-spacing:0; color:var(--mut); margin-left:6px; }
@@ -136,10 +141,10 @@ export const ADMIN_CSS = `
   .chart .gl{ position:absolute; left:0; right:0; border-top:1px solid var(--line); }
   .chart .gl span{ position:absolute; right:100%; margin-right:8px; transform:translateY(-50%); font-size:11px; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
   .chart .cols{ position:absolute; inset:0; display:flex; align-items:stretch; }
-  .chart .col{ flex:1 1 0; min-width:0; display:flex; flex-direction:column-reverse; gap:2px; padding:0 min(12%,5px); border:0; border-radius:0; background:transparent; min-height:0; cursor:default; }
+  .chart .col{ flex:1 1 0; min-width:0; display:flex; flex-direction:column-reverse; align-items:center; gap:2px; padding:0; border:0; border-radius:0; background:transparent; min-height:0; cursor:default; }
   .chart button.col{ cursor:pointer; }
   .chart .col:hover, .chart .col:focus-visible{ background:rgba(127,176,255,.10); }
-  .chart .col i{ display:block; border-radius:0; min-height:0; }
+  .chart .col i{ display:block; width:76%; max-width:28px; border-radius:0; min-height:0; }
   .chart .col i:last-child{ border-radius:3px 3px 0 0; }
   .chart .col.nil{ background:repeating-linear-gradient(135deg,transparent 0 4px,rgba(134,144,167,.13) 4px 6px); }
   .chart .xs{ position:relative; height:18px; margin:6px 0 0 38px; font-size:11px; color:var(--dim); }
@@ -186,7 +191,8 @@ export const ADMIN_CSS = `
   .daynav{ display:flex; gap:6px; align-items:center; }
   .heroes.four{ grid-template-columns:repeat(4,minmax(0,1fr)); }
   .heroes.four .hero .hv{ font-size:30px; }
-  .figs{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); gap:12px; margin-top:12px; }
+  .figs{ columns:2 300px; column-gap:12px; margin-top:12px; }
+  .figs .card{ break-inside:avoid; margin:0 0 12px; }
   .fig{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 14px; padding:7px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
   .fig:last-child{ border-bottom:0; padding-bottom:0; }
   .fig .fv{ font-weight:650; font-variant-numeric:tabular-nums; text-align:right; }
@@ -334,7 +340,7 @@ export const ADMIN_CSS = `
     .hero{ padding:13px 14px 12px; border-radius:var(--r); }
     .hero .hv, .heroes.four .hero .hv{ font-size:26px; }
     .grid{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-    .grid.two,.grid.three{ grid-template-columns:minmax(0,1fr); }
+    .grid.two,.grid.three,.grid.pair{ grid-template-columns:minmax(0,1fr); }
     .k-val{ font-size:22px; }
     .cd{ min-height:46px; font-size:13px; }
     .daynav button{ min-width:44px; }

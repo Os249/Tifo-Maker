@@ -185,9 +185,9 @@ for (const [w, h, name] of [[1440, 1000, 'desktop'], [390, 844, 'phone']]) {
     if (phone) await p.tap('#menu');
     await p.click(`#tabs .tab[data-tab="${id}"]`);
     await p.waitForTimeout(250);
-    const s = await p.evaluate(() => ({ h1: document.querySelector('#page-head h1').textContent, len: document.getElementById('dash-body').textContent.length, bad: /undefined|NaN|\[object/.test(document.getElementById('dash-body').textContent), menu: document.documentElement.classList.contains('menu-open') }));
+    const s = await p.evaluate(() => ({ h1: document.querySelector('#page-head h1').textContent, len: document.getElementById('dash-body').textContent.length, bad: /undefined|NaN|\[object/.test(document.getElementById('dash-body').textContent), thin: [...document.querySelectorAll('.chart .col i')].filter((b) => b.getBoundingClientRect().width < 2).length, menu: document.documentElement.classList.contains('menu-open') }));
     const over = await wide(p);
-    check(`${name}: ${id} paints and fits the width`, s.len > 40 && !s.bad && over <= 0 && !s.menu, JSON.stringify({ ...s, over }));
+    check(`${name}: ${id} paints and fits the width`, s.len > 40 && !s.bad && !s.thin && over <= 0 && !s.menu, JSON.stringify({ ...s, over }));
     await p.screenshot({ path: `${OUT}/${name}-${id}.png`, fullPage: true });
   }
   if (phone) {

@@ -51,6 +51,8 @@ function sayFigure(key, v){
   var m = DAYS.by[key] || {};
   return m.format === 'sar' ? 'SAR ' + fmt(v) : m.format === 'usd' ? usd(v) : fmt(v);
 }
+/* A mean, without the tenths that mean nothing on a big number. */
+function sayUsual(key, u){ var m = DAYS.by[key] || {}; return sayFigure(key, u >= 10 && m.format !== 'usd' ? Math.round(u) : u); }
 /* Some days read too low for a reason the server gives (TOO_LOW): "about 42". */
 function lowOn(day, key){ var r = DAYS.rows[day]; return !!(r && r.low && r.low.indexOf(key) >= 0); }
 function sayOn(day, key){ return (lowOn(day, key) ? 'about ' : '') + sayFigure(key, figure(day, key)); }
@@ -100,11 +102,11 @@ function heroCard(key, day, o){
   var m = DAYS.by[key] || { label: labelize(key), unit: ['', ''] }, v = figure(day, key), u = usualOf(day, key), now = day === DAYS.today;
   var sub = '';
   if (v === null) sub = now && m.utcDay && DAYS.rows[day] ? 'counted from 3 AM' : '';
-  else if (now) sub = 'so far' + (u !== null ? '. A usual day: ' + sayFigure(key, u) : '');
+  else if (now) sub = 'so far' + (u !== null ? '. A usual day: ' + sayUsual(key, u) : '');
   else if (u !== null) sub = compare(v, u, key);
   var html = '<span class="hl">' + esc(m.label) + '</span><span class="hv' + (v === null ? ' none' : '') + '">' + esc(sayOn(day, key)) + '</span>'
     + '<span class="hs">' + (now || v === null ? esc(sub) : sub) + '</span>';
-  if (lowOn(day, key)) html += '<span class="hs">read too low</span>';
+  if (lowOn(day, key)) html += '<span class="hs">the real number is higher</span>';
   if (o && o.spark){
     var max = 0, vals = [], i;
     for (i = 13; i >= 0; i--){ var x = figure(dayAdd(day, -i), key); vals.push(x); max = Math.max(max, Number(x) || 0); }
@@ -117,7 +119,7 @@ function heroCard(key, day, o){
 /* "12% more than a usual day (42)". A small number gets no percent: two in
    place of one is not "100% more" in any way that helps. */
 function compare(v, u, key){
-  var say = esc(sayFigure(key, u)), diff = v - u;
+  var say = esc(sayUsual(key, u)), diff = v - u;
   if (Math.abs(diff) < Math.max(1, u * 0.05)) return 'about a usual day (' + say + ')';
   var word = u >= 10 ? Math.round(Math.abs(diff) / u * 100) + '% ' : '';
   return '<span class="' + (key === 'bots' ? '' : diff > 0 ? 'up' : 'down') + '">' + word + (diff > 0 ? 'more' : 'less') + '</span> than a usual day (' + say + ')';
@@ -217,7 +219,7 @@ function sinceNote(day){
 function figRow(key, day){
   var m = DAYS.by[key], v = figure(day, key), u = usualOf(day, key);
   return '<div class="fig' + (v === 0 ? ' zero' : '') + '"><span class="fl">' + esc(m.label) + '</span><span class="fv' + (v === null ? ' none' : '') + '">' + esc(sayOn(day, key)) + '</span>'
-    + (v !== null && u ? '<span class="fu">a usual day: ' + esc(sayFigure(key, u)) + '</span>' : '') + '</div>';
+    + (v !== null && u ? '<span class="fu">a usual day: ' + esc(sayUsual(key, u)) + '</span>' : '') + '</div>';
 }
 function dayPanel(){
   var day = DAY.sel, ans = DAY_CACHE[day], top = ['visitors', 'views', 'signups', 'bots'], i, k;
@@ -276,8 +278,8 @@ function dayDetails(a){
     html += barList('Pages', '', t.pages);
     html += barList('Referrers', 'the site that sent them', t.referrers, null, 'Nobody arrived from another site that says so.');
     if (t.countries.length) html += barList('Countries', '', t.countries.map(function(x){ return { key: countryName(x.key), visits: x.visits }; }));
-    html += barList('Devices', '', t.devices);
-    html += barList('Languages', 'the browser language', t.languages);
+    html += barList('Devices', '', t.devices, DEVICE_LABEL);
+    html += barList('Languages', 'the browser language', t.languages.map(function(x){ return { key: languageName(x.key), visits: x.visits }; }));
     html += barList('Browsers', '', t.browsers);
     html += barList('Which bots', 'requests by program', t.botNames.map(function(x){ return { key: x.key || 'Name not kept yet', visits: x.visits }; }), null, 'No bots.');
     if (t.campaigns.length) html += barList('Your tagged links', 'platform / name', t.campaigns);
@@ -305,6 +307,8 @@ function dayDetails(a){
   return html;
 }
 var DAY_PLAN = { monthly: '30 days of Pro', match: 'Match pass', year: 'A year of Pro' };
+var DEVICE_LABEL = { mobile: 'Phone', desktop: 'Computer', tablet: 'Tablet' };
+function languageName(code){ try { return /^[a-z]{2,3}$/.test(code) ? new Intl.DisplayNames(['en'], { type: 'language' }).of(code) : code; } catch(e){ return code; } }
 function countryName(code){ try { return /^[A-Z]{2}$/.test(code) ? new Intl.DisplayNames(['en'], { type: 'region' }).of(code) : code; } catch(e){ return code; } }
 
 /* ---- the month as a table, and everything as a file ---- */

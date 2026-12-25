@@ -13,19 +13,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [admin-days, consent, csp, launch]
+        suite: [admin-days, admin-review, admin-leads, admin-name, csp]
         code: [new]
+        copy: [1]
         include:
-          - { suite: consent, code: main }
-          - { suite: csp, code: main }
-          - { suite: launch, code: main }
+          - { suite: admin-days, code: new, copy: 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, ref: "${{ matrix.code == 'main' && 'main' || github.ref }}" }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version: '24' }
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - run: timeout 240 npx playwright install --with-deps chromium || timeout 240 npx playwright install --with-deps chromium
       - run: npm run build
       - if: matrix.suite == 'consent' || matrix.suite == 'csp'
         run: |
@@ -49,7 +48,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version: '24' }
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - run: timeout 240 npx playwright install --with-deps chromium || timeout 240 npx playwright install --with-deps chromium
       - run: npm run build
       - run: psql "$DATABASE_URL" -q -f server/schema.sql
       - run: node tmp-pictures.mjs

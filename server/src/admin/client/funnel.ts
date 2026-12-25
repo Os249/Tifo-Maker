@@ -111,7 +111,7 @@ var MAIN_PATH = ['landed', 'paint_first', 'view_3d', 'save_clicked', 'signed_up'
 function funnelRow(s, top){
   var n = Number(s.sessions)||0;
   var meta = FUNNEL_STEP[s.name] || [labelize(s.name), ''];
-  var w = top ? Math.max(1.5, Math.min(100, n / top * 100)) : 0;
+  var w = top && n ? Math.max(1.5, Math.min(100, n / top * 100)) : 0;
   return '<div class="frow"><div class="flab">' + esc(meta[0])
     + (meta[1] ? '<span class="fsub">' + esc(meta[1]) + '</span>' : '') + '</div>'
     + '<div class="fbar"><div class="ffill" style="width:' + w.toFixed(1) + '%"></div></div>'
@@ -157,7 +157,7 @@ function funnelHtml(funnel){
 
 var PLATFORM_LABEL = {
   whatsapp:'WhatsApp', x:'X', twitter:'X / Twitter', telegram:'Telegram', facebook:'Facebook',
-  reddit:'Reddit', email:'Email', instagram:'Instagram', tiktok:'TikTok', discord:'Discord',
+  reddit:'Reddit', email:'Email', instagram:'Instagram', tiktok:'TikTok', discord:'Discord', snapchat:'Snapchat',
   copy:'Copy link', webshare:'Device share sheet', qr:'QR code', link:'Direct link'
 };
 /* Bars for share destinations. Presses and opens are separate numbers on
