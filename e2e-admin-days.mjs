@@ -90,7 +90,9 @@ const open = async (w, h, at = '') => {
   await mock(ctx);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errs.push(e.message.slice(0, 200)));
-  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 200)); });
+  // The email previews are frames that may run nothing. The clock above is a script Playwright puts in every frame, so
+  // it is refused there, and says so: the frames doing their job, not a fault of the page.
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|^Blocked script execution in 'about:(blank|srcdoc)' because the document's frame is sandboxed/.test(m.text())) errs.push(m.text().slice(0, 200)); });
   await p.goto(`${B}/admin${at}`, { waitUntil: 'networkidle' });
   await p.fill('#p', PW);
   await p.evaluate(() => document.getElementById('login-form').requestSubmit());
@@ -156,6 +158,9 @@ console.log('\n— from Today, and Back —');
 {
   const { ctx, p } = await open(1440, 1000, '#board');
   check('today says "so far" beside a usual day', /so far. A usual day: /.test(await p.textContent('.hero')), await p.textContent('.hero'));
+  // Scrolling hides the words over a bar, so the chart is brought into view first.
+  await p.locator('.chart button.col[data-day="2026-12-18"]').first().scrollIntoViewIfNeeded();
+  await p.waitForTimeout(300);
   await p.hover('.chart button.col[data-day="2026-12-18"]');
   check('a bar says its day and its figure', await p.evaluate(() => !document.getElementById('tip').hidden && /18 December 2026/.test(document.getElementById('tip').textContent) && /612 visitors/.test(document.getElementById('tip').textContent)), await p.textContent('#tip'));
   await p.click('.chart button.col[data-day="2026-12-18"]');
