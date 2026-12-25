@@ -10,47 +10,13 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [admin-days]
-        code: [new]
-        copy: [1]
-        include:
-          - { suite: admin-days, code: new, copy: 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: "${{ matrix.code == 'main' && 'main' || github.ref }}" }
+        with: { persist-credentials: false, ref: main }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version: '24' }
       - run: npm ci --no-audit --no-fund
       - run: timeout 240 npx playwright install --with-deps chromium || timeout 240 npx playwright install --with-deps chromium
       - run: npm run build
-      - if: matrix.suite == 'consent' || matrix.suite == 'csp'
-        run: |
-          PORT=8911 npm run server > server.log 2>&1 &
-          for i in $(seq 60); do curl -sf http://127.0.0.1:8911/health && break; sleep 1; done
-      - run: node e2e-${{ matrix.suite }}.mjs
-  pictures:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: demo }
-        ports: ['5432:5432']
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/demo
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with: { node-version: '24' }
-      - run: npm ci --no-audit --no-fund
-      - run: timeout 240 npx playwright install --with-deps chromium || timeout 240 npx playwright install --with-deps chromium
-      - run: npm run build
-      - run: psql "$DATABASE_URL" -q -f server/schema.sql
-      - run: node tmp-pictures.mjs
-      - if: always()
-        run: for f in pictures/*.jpg; do echo "@@$(basename $f)"; base64 -w 6000 $f; done; echo "@@end"
+      - run: git log -1 --format='testing main at %H'
+      - run: node e2e-launch.mjs

@@ -54,11 +54,14 @@ export const codeBox = (code: string): string =>
  * SpamAssassin only reads the longhand. With the shorthand it saw the white label
  * as white text on a white page and scored HTML_FONT_LOW_CONTRAST (+0.7), the
  * rule meant for hidden text. The `bgcolor` attribute is for old clients.
+ *
+ * The line height is written out so the button is 44 px tall (22, and 11 above
+ * and below) in every font. Left to the font it was 39 px on some machines.
  */
 export const button = (href: string, label: string): string =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 18px"><tr>` +
   `<td bgcolor="#15924d" style="border-radius:8px;background-color:#15924d">` +
-  `<a href="${escapeHtml(href)}" style="display:inline-block;padding:11px 20px;font-family:${FONT};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px">${escapeHtml(label)}</a>` +
+  `<a href="${escapeHtml(href)}" style="display:inline-block;padding:11px 20px;font-family:${FONT};font-size:15px;line-height:22px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px">${escapeHtml(label)}</a>` +
   `</td></tr></table>`;
 
 export const smallPrint = (text: string): string =>

@@ -24,6 +24,7 @@ import { DEFAULT_TEMPLATE } from '../../src/core/template';
 import { MemoryAuthRepository, MemoryDesignRepository } from '../src/memoryRepo';
 import { buildApp, type AppOptions, type TemplateInfo } from '../src/routes';
 import { configWarnings, logConfigWarnings } from '../src/preflight';
+import { button } from '../src/emailLayout';
 import { ADMIN_JS, ADMIN_UNLOCK_JS } from '../src/adminPage';
 import { createEmailSender, DEFAULT_FROM, emailHealth, isNoReplyAddress, ResendEmailSender, type EmailSender, type EmailMessage } from '../src/email';
 
@@ -326,6 +327,13 @@ check('leaving EMAIL_FROM unset is fine now that the default can be replied to',
 const logged: string[] = [];
 logConfigWarnings({ NODE_ENV: 'production', RESEND_API_KEY: 'k', EMAIL_FROM: 'noreply@tifomaker.org' } as NodeJS.ProcessEnv, (line: string) => logged.push(line));
 check('...and the boot line does not claim a set variable is unset', logged.some((l) => /EMAIL_FROM needs changing/.test(l)) && !logged.some((l) => /EMAIL_FROM is not set/.test(l)), logged.find((l) => /EMAIL_FROM/.test(l))?.slice(0, 60));
+
+// Its height comes from its own numbers, so no mail app's font can make it too small to tap.
+{
+  const css = button('https://tifomaker.org/pro', 'See Pro').match(/<a [^>]*style="([^"]*)"/)?.[1] ?? '';
+  const tall = Number(css.match(/line-height:(\d+)px/)?.[1]) + 2 * Number(css.match(/padding:(\d+)px \d+px/)?.[1]);
+  check('a button in an email is 44 px tall in any font', tall === 44, `${tall}`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
