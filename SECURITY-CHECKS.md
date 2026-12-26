@@ -20,7 +20,7 @@ because new advisories are published whether or not anyone pushes.
 | Types and build | `npm run build` | anything does not compile |
 | Server behaviour, on real Postgres | `npm run test:server` | a route or repository regresses |
 | Security regressions | `npm run test:security` | any exploit from an audit works again; any security header changes by a byte (the header pin); anything about a non-public design becomes shareable-cacheable (the cache matrix); an `/api` answer or a 404 carries no Cache-Control; the asset rate-limit bucket opens a hole (sign-in, the 300, IPv6 /64); a check stops failing closed on a database timeout |
-| Security monitor | `npm run test:soc` | an attack stops being recorded, an alert stops firing, or an address gets stored |
+| Security monitor | `npm run test:soc` | an attack stops being recorded, an alert stops firing, an admin sign-in goes unannounced, or an address gets stored |
 | Email | `npm run test:email` | verification or reset mail breaks, or looks like spam |
 | Deployment | `npm run test:deploy` | Node.js is within 90 days of end of life, the image runs as root, installs stop using the lockfile, CI loses its read-only token or pinned actions; the server bundle lands in `dist/`, gets a source map or a `define`, imports something that is not a runtime dependency, or tsx/esbuild reach the image; the seat table differs from what the generator makes; helmet stops being a pinned direct dependency |
 | Committed credentials | `node scripts/secret-scan.mjs` | a key, token, private key or database password is in a tracked file |
@@ -56,7 +56,13 @@ Open `/admin#security`.
 3. **Security posture.** Anything marked **fix** is a real exposure; **check**
    is worth a look.
 
-Alert emails go to `SECURITY_ALERT_TO`, at most one per rule per hour and
+Every admin sign-in is also sent at once, by email and as a push to the phone
+that gets the outage alerts (`docs/outages.md`), with no hourly or daily limit.
+A sign-in is the admin password being accepted, or an `ADMIN_USERNAMES` account
+using an admin route after 12 hours without one or from a new address. If it was
+not you, change `AI_ADMIN_PASSWORD` in Railway, or reset that account's password.
+
+The other alert emails go to `SECURITY_ALERT_TO`, at most one per rule per hour and
 twelve a day. Each one says what to do; in short:
 
 | Alert | First response |

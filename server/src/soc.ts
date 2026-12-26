@@ -40,6 +40,9 @@
  *   When one crosses its threshold, an email goes to SECURITY_ALERT_TO: at most
  *   one per rule per hour and ALERT_DAILY_CAP a day in total, both remembered in
  *   soc_alerts so a restart does not reset them.
+ *
+ *   An admin sign-in is not an attack and has no threshold: each one is told to
+ *   the owner at once, by phone and email, outside those limits (noteAdmin).
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -78,6 +81,8 @@ const MAX_PENDING_KEYS = 5_000;
 /** Distinct (kind, source) keys per minute for the alert windows. */
 const MAX_WINDOW_KEYS = 5_000;
 const RECENT_MAX = 200;
+/** An admin account not seen for this long is a new sign-in: as long as a password session lasts. */
+const ADMIN_AWAY = 12 * HOUR;
 export const ALERT_DAILY_CAP = 12;
 const MANY = '(many)';
 
@@ -240,6 +245,8 @@ export interface SocMonitorOptions {
   log?: (message: string) => void;
   /** Run beside the Security tab's test alert: the outage alerts' own test push. */
   alsoTest?: () => unknown;
+  /** Told of every admin sign-in: null for the admin password, "@name" for an admin account. */
+  onAdminSignIn?: (account: string | null) => unknown;
 }
 
 export class SocMonitor {
@@ -253,6 +260,7 @@ export class SocMonitor {
   private readonly log: (message: string) => void;
   private readonly timer: NodeJS.Timeout | null;
   private readonly alsoTest?: () => unknown;
+  private readonly onAdminSignIn?: (account: string | null) => unknown;
 
   private pending = new Map<string, SocEventRow>();
   /** minute -> "kind|source" -> count, the last hour, for the rules. */
@@ -265,6 +273,8 @@ export class SocMonitor {
   private alertsLoaded: Promise<void> | null = null;
   private flushing: Promise<void> | null = null;
   private dashboardOpens = new Map<string, number>();
+  /** "@name|address tag" -> when that admin account last used an admin route from there. */
+  private adminAccounts = new Map<string, number>();
   private writeFailures = 0;
   lastWriteError: string | null = null;
   startedAt: number;
@@ -282,6 +292,7 @@ export class SocMonitor {
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? ((m) => console.warn(m));
     this.alsoTest = opts.alsoTest;
+    this.onAdminSignIn = opts.onAdminSignIn;
     this.startedAt = this.now();
     const every = opts.flushMs ?? FLUSH_MS;
     this.timer = every > 0 ? setInterval(() => void this.flush(), every) : null;
@@ -360,6 +371,29 @@ export class SocMonitor {
       for (const [key, at] of this.dashboardOpens) if (t - at >= 30 * MINUTE) this.dashboardOpens.delete(key);
     }
     this.audit({ actor, action: 'opened the dashboard', target: null, outcome: 'ok', detail: null, ip });
+  }
+
+  /**
+   * Tells the owner that someone came in as an admin. The password: every time
+   * it is accepted. An ADMIN_USERNAMES account has no sign-in of its own, only
+   * an ordinary session that also opens the admin routes, so it counts when it
+   * uses one after ADMIN_AWAY without, or from an address not seen in that time.
+   * Nothing waits for the alert, and a failed one never reaches the request.
+   */
+  noteAdmin(account: string | null, ip?: string): void {
+    if (!this.onAdminSignIn) return;
+    if (account) {
+      const k = `${account}|${this.tag(ip)}`;
+      const t = this.now();
+      const last = this.adminAccounts.get(k);
+      this.adminAccounts.set(k, t);
+      if (last !== undefined && t - last < ADMIN_AWAY) return;
+      if (this.adminAccounts.size > 500) {
+        for (const [key, at] of this.adminAccounts) if (t - at >= ADMIN_AWAY) this.adminAccounts.delete(key);
+      }
+    }
+    const tell = this.onAdminSignIn;
+    void (async () => tell(account))().catch(() => this.log('[tifo] an admin sign-in alert failed'));
   }
 
   recent(limit = 60): RecentEvent[] {
@@ -725,7 +759,10 @@ export function attachSecurityMonitor(app: FastifyInstance, soc: SocMonitor | un
         });
       }
       if (reply.statusCode < 400) {
-        const key = `${req.method} ${req.routeOptions?.url ?? ''}`;
+        const route = req.routeOptions?.url ?? '';
+        const key = `${req.method} ${route}`;
+        if (key === 'POST /api/ai/unlock' && req.socActor) soc.noteAdmin(null);
+        else if (req.socActor?.startsWith('@') && ADMIN_ROUTE.test(route)) soc.noteAdmin(req.socActor, req.ip);
         if (key === 'GET /api/admin/overview' && req.socActor) {
           soc.auditDashboardOpen(req.socActor, req.ip);
         } else if (ADMIN_ACTIONS[key] && req.socActor) {

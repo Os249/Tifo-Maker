@@ -51,8 +51,14 @@ console.log('— through the real app —');
   const mails: Mail[] = [];
   const sender = { async send(m: Mail) { mails.push(m); } };
   const repo = new MemorySocRepository();
+  const admins: (string | null)[] = [];
+  /** The monitor runs after the response has gone, so give it a moment. */
+  const settle = () => new Promise((r) => setTimeout(r, 20));
   const soc = new SocMonitor({
     repo, sender, alertTo: 'ops@example.test', flushMs: 0, now: () => clock,
+    // Fails as well: an alert that cannot be sent must not reach the sign-in.
+    onAdminSignIn: (account) => { admins.push(account); throw new Error('no channel'); },
+    log: () => {},
     key: socKeyFrom({ SOC_IP_KEY: 'a test key that is long enough' } as NodeJS.ProcessEnv),
   });
   const auth = new MemoryAuthRepository();
@@ -146,6 +152,9 @@ console.log('— through the real app —');
   const unlock = await app.inject({ method: 'POST', url: '/api/ai/unlock', remoteAddress: '198.51.100.9', payload: { password: ADMIN_PASSWORD } });
   const unlockToken = (unlock.json() as { token: string }).token;
   const session = unlockToken.split('.')[2].slice(0, 6);
+  await settle();
+  assert.equal(unlock.statusCode, 200, 'a failing alert does not stop the sign-in');
+  assert.deepEqual(admins, [null], 'signing in with the admin password is announced');
   for (let i = 0; i < 3; i++) {
     assert.equal((await app.inject({ method: 'GET', url: '/api/admin/overview', remoteAddress: '198.51.100.9', headers: { 'x-ai-unlock': unlockToken } })).statusCode, 200);
   }
@@ -161,6 +170,15 @@ console.log('— through the real app —');
   assert.equal((await adminsRow())?.state, 'good', 'claimed, the row is green');
   assert.equal((await app.inject({ method: 'POST', url: `/api/admin/designs/${designId}/takedown`, remoteAddress: '198.51.100.10', headers: bearer(boss) })).statusCode, 200);
   assert.equal((await app.inject({ method: 'POST', url: `/api/admin/designs/${designId}/takedown`, headers: bearer(photoOwner) })).statusCode, 403);
+  await settle();
+  assert.deepEqual(admins, [null, '@boss'], 'an admin account is announced when it uses an admin route; a refused one, and more use of a session, are not');
+  const bossLooks = (ip: string) => app.inject({ method: 'GET', url: '/api/admin/soc', remoteAddress: ip, headers: bearer(boss) });
+  await bossLooks('198.51.100.10');
+  await settle();
+  assert.equal(admins.length, 2, 'the same account from the same address is not told twice');
+  await bossLooks('198.51.100.77');
+  await settle();
+  assert.deepEqual(admins, [null, '@boss', '@boss'], 'from a new address it is');
   const testAlert = await app.inject({ method: 'POST', url: '/api/admin/soc/test-alert', headers: { 'x-ai-unlock': unlockToken }, payload: {} });
   assert.deepEqual(testAlert.json(), { ok: true });
   assert.equal(mails.at(-1)?.to, 'ops@example.test');
@@ -205,6 +223,11 @@ console.log('— through the real app —');
   for (let i = 0; i < 5; i++) await app.inject({ method: 'POST', url: '/api/ai/unlock', remoteAddress: '203.0.113.50', payload: { password: 'again' } });
   await soc.flush();
   assert.equal(mails.length, before + 1, 'still one: at most one email per alert type per hour');
+  await settle();
+  assert.equal(admins.length, 3, 'a wrong admin password is not a sign-in');
+  await app.inject({ method: 'POST', url: '/api/ai/unlock', remoteAddress: '198.51.100.9', payload: { password: ADMIN_PASSWORD } });
+  await settle();
+  assert.equal(admins.length, 4, 'every later sign-in is announced too');
   clock += 61 * MIN;
   for (let i = 0; i < 3; i++) await app.inject({ method: 'POST', url: '/api/ai/unlock', remoteAddress: '203.0.113.50', payload: { password: 'later' } });
   await soc.flush();

@@ -142,6 +142,7 @@ async function main(): Promise<void> {
     alertTo: process.env.SECURITY_ALERT_TO,
     publicUrl: process.env.PUBLIC_URL,
     alsoTest: () => outage.sendTest(),
+    onAdminSignIn: (account: string | null) => outage.adminSignIn(account),
   };
   let maintenancePool: pg.Pool | null = null;
   // Page views wait here and are written every five seconds (performance plan

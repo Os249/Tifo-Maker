@@ -20,7 +20,7 @@ const MIN = 60_000;
 const T0 = Date.parse('2026-12-24T14:18:00Z'); // Thu 5:18 PM in Riyadh
 const TOPIC = 'test-topic-0123456789';
 
-interface Push { topic: string; title: string; message: string; priority: number }
+interface Push { topic: string; title: string; message: string; priority: number; click: string }
 
 function rig(over: Partial<OutageOptions> = {}) {
   const r = {
@@ -97,6 +97,38 @@ function rig(over: Partial<OutageOptions> = {}) {
   assert.equal(r.pushes.length, n, 'and nothing after');
   assert.ok(!r.logs.join('\n').includes(TOPIC), 'the topic never reaches the log');
   console.log('  a long outage: passed');
+}
+
+// --- every admin sign-in, at once, on both channels ---
+{
+  const r = rig();
+  assert.equal(await r.monitor.adminSignIn(), true);
+  assert.equal(await r.monitor.adminSignIn(), true);
+  assert.equal(r.pushes.length, 2, 'each one, with nothing held back');
+  assert.equal(r.mails.length, 2);
+  assert.equal(r.pushes[0]!.title, 'Tifo Maker: admin sign-in');
+  assert.match(r.pushes[0]!.message, /admin password on Thu 5:18 PM, Saudi time/);
+  assert.match(r.pushes[0]!.message, /AI_ADMIN_PASSWORD/, 'and what to do if it was not the owner');
+  assert.equal(r.pushes[0]!.click, 'https://tifomaker.org/admin#security');
+  assert.equal(r.mails[0]!.to, 'owner@example.com');
+  assert.match(r.mails[0]!.text ?? '', /tifomaker\.org\/admin#security/);
+  await r.monitor.adminSignIn('@boss');
+  assert.match(r.pushes[2]!.message, /The account @boss opened the admin tools/);
+  assert.doesNotMatch(r.pushes[2]!.message, /AI_ADMIN_PASSWORD/);
+
+  r.pushOk = false;
+  assert.equal(await r.monitor.adminSignIn(), true, 'the phone cannot be reached: the email still goes');
+  assert.equal(r.mails.length, 4);
+  r.mailOk = false;
+  assert.equal(await r.monitor.adminSignIn(), false, 'neither works: it says so and does not throw');
+  assert.match(r.logs.at(-1)!, /admin sign-in alert did not go out/);
+  assert.ok(!r.logs.join('\n').includes(TOPIC));
+  assert.equal(r.monitor.status().ok, true, 'and it is not an outage');
+
+  const none = rig({ pushUrl: undefined, alertTo: undefined });
+  assert.equal(await none.monitor.adminSignIn(), false);
+  assert.equal(none.logs.length, 0, 'nowhere to send it: quiet');
+  console.log('  admin sign-ins: passed');
 }
 
 // --- a blip nobody needs to hear about, and flapping ---

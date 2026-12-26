@@ -58,6 +58,9 @@ email to `OUTAGE_ALERT_TO` (or `SECURITY_ALERT_TO`), and as a push to a phone
 through the ntfy topic in `OUTAGE_PUSH_URL`. The topic works like a password,
 so it stays out of this repository and out of the log.
 
+Every admin sign-in goes out on the same two channels, at once
+(`SECURITY-CHECKS.md` section 2).
+
 The first time the server sees a topic it sends one test push. The test button
 on the admin page's Security tab sends another.
 

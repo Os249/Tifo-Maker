@@ -20,6 +20,9 @@
  *  - Alerts go out from here directly: a push to a phone (ntfy) and an email,
  *    two minutes in, again every half hour, and once when it is over.
  *
+ * The same two channels carry one alert that is not about an outage: every
+ * admin sign-in (adminSignIn, called by the security monitor).
+ *
  * What it cannot see is itself: a server that is not running sends nothing.
  * That is the outside check's job (docs/outages.md).
  */
@@ -256,6 +259,26 @@ export class OutageMonitor implements OutageView {
     return this.sendPush('Tifo Maker alerts are on', 'This is a test. If the site stops working, the alert arrives here like this one.', 4, 'white_check_mark').then(() => true, () => false);
   }
 
+  /**
+   * Someone is in the admin dashboard: with the password, or as `account`, an
+   * ADMIN_USERNAMES account (soc.ts decides when). Sent at once, every time and
+   * on both channels: the owner is the one person who knows whose sign-in it was.
+   * It carries no address and no session. Never throws; answers whether it went.
+   */
+  async adminSignIn(account: string | null = null): Promise<boolean> {
+    if (!this.push && !this.channels.email) return false;
+    const at = `${clock(this.now())}, Saudi time`;
+    return this.tell(
+      'Tifo Maker: admin sign-in',
+      account
+        ? `The account ${account} opened the admin tools on ${at}.\nIf this was you, there is nothing to do. If it was not, reset that account's password now, then look at the audit trail on the Security tab.`
+        : `Someone signed in to the admin dashboard with the admin password on ${at}.\nIf this was you, there is nothing to do. If it was not, change AI_ADMIN_PASSWORD in Railway now. That ends every admin session.`,
+      4,
+      'key',
+      { path: '/admin#security', lost: 'an admin sign-in alert did not go out on any channel; the sign-in is in the audit trail' },
+    );
+  }
+
   /** Waits for alerts on their way out (tests, shutdown). */
   async settled(): Promise<void> {
     while (this.telling) await this.telling;
@@ -343,27 +366,30 @@ export class OutageMonitor implements OutageView {
   }
 
   /** Both channels at once. True when at least one took the message. */
-  private async tell(title: string, message: string, priority: number, tag: string): Promise<boolean> {
+  private async tell(
+    title: string, message: string, priority: number, tag: string,
+    { path = '', lost = 'OUTAGE: the alert did not go out on any channel; trying again in a minute' } = {},
+  ): Promise<boolean> {
     const tries: Promise<void>[] = [];
-    if (this.push) tries.push(this.sendPush(title, message, priority, tag));
+    if (this.push) tries.push(this.sendPush(title, message, priority, tag, path));
     if (this.alertTo && this.opts.sender) {
-      const text = `${message}\n\n${this.publicUrl}`;
+      const text = `${message}\n\n${this.publicUrl}${path}`;
       const html = `<div style="font:16px/1.5 system-ui,sans-serif">${text.split('\n').map((l) => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br>')}</div>`;
       tries.push(withTimeout(this.opts.sender.send({ to: this.alertTo, subject: title, html, text }), CHANNEL_TIMEOUT_MS));
     }
     const done = await Promise.allSettled(tries);
     const sent = done.some((d) => d.status === 'fulfilled');
-    if (!sent) this.log('[tifo] OUTAGE: the alert did not go out on any channel; trying again in a minute');
+    if (!sent) this.log(`[tifo] ${lost}`);
     return sent;
   }
 
-  private async sendPush(title: string, message: string, priority: number, tag: string): Promise<void> {
+  private async sendPush(title: string, message: string, priority: number, tag: string, path = ''): Promise<void> {
     if (!this.push) throw new Error('no push channel');
     // The topic is in the body, not the address, so no error message can carry it into a log.
     const res = await this.fetchFn(this.push.server, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ topic: this.push.topic, title, message, priority, tags: [tag], click: this.publicUrl }),
+      body: JSON.stringify({ topic: this.push.topic, title, message, priority, tags: [tag], click: this.publicUrl + path }),
       signal: AbortSignal.timeout(CHANNEL_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`push refused: ${res.status}`);

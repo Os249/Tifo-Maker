@@ -139,7 +139,7 @@ function securityTab(){
   /* ---- alerts ---- */
   html += '<h2 class="sec">Alerts <span class="hint">emailed at most once an hour per rule</span></h2>';
   html += sc.alertsTo
-    ? '<p class="lede">Alerts go to <b>' + esc(sc.alertsTo) + '</b>.</p>'
+    ? '<p class="lede">Alerts go to <b>' + esc(sc.alertsTo) + '</b>. Every admin sign-in is also sent at once, by email and to the phone that gets the outage alerts.</p>'
     : '<div class="callout"><b>Nobody is emailed.</b> Set <code>SECURITY_ALERT_TO</code> in Railway to the address that should hear about an attack while it is happening. Everything is still recorded here.</div>';
   /* When a rule last alerted comes from the kept history. The rule's own memory
      is empty after a deploy, and said "never" above a table listing its alerts. */
